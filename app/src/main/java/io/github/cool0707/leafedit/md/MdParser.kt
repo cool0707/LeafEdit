@@ -7,6 +7,7 @@ class MdTok(
     @JvmField val kind: Int,
     @JvmField val arg: Int = 0,
     @JvmField val data: String? = null,
+    @JvmField val extra: String? = null,
 ) {
     override fun toString(): String = "MdTok($kind,$start,$end,$arg${if (data != null) ",$data" else ""})"
 
@@ -48,6 +49,8 @@ class MdTok(
         /** Callout type label, e.g. the "note" of "> [!note]". */
         const val CALLOUT = 21
         const val FOOTNOTE = 22
+        /** A whole image embed. data = source (path or URL), extra = alt text, arg = requested width (0: natural) */
+        const val IMAGE = 23
 
         const val FENCE_OPEN = 0
         const val FENCE_BODY = 1
@@ -327,6 +330,17 @@ object MdParser {
                         val ce = findWikiClose(t, b + 2, e)
                         if (ce > b + 2) {
                             val pipe = indexOf(t, '|', b + 2, ce)
+                            if (image) {
+                                // ![[picture.png]] / ![[picture.png|300]]: an embedded image
+                                val target = t.subSequence(b + 2, if (pipe >= 0) pipe else ce).toString().trim()
+                                if (isImageName(target)) {
+                                    val opt = if (pipe >= 0) t.subSequence(pipe + 1, ce).toString().trim() else ""
+                                    val w = sizeOption(opt)
+                                    out.add(MdTok(i, ce + 2, MdTok.IMAGE, w, target, if (w > 0) "" else opt))
+                                    i = ce + 2
+                                    continue
+                                }
+                            }
                             if (pipe >= 0 && pipe + 1 < ce) {
                                 out.add(MdTok(b, pipe + 1, MdTok.MARK))
                                 out.add(MdTok(pipe + 1, ce, MdTok.WIKILINK))
@@ -343,15 +357,26 @@ object MdParser {
                             out.add(MdTok(b, close + 1, MdTok.FOOTNOTE))
                             i = close + 1
                         } else i++
-                    } else if (linkClose < 0) {
+                    } else if (image || linkClose < 0) {
                         val close = findBracketClose(t, b + 1, e)
                         val pe = if (close >= 0 && close + 1 < e && t[close + 1] == '(') {
                             findParenClose(t, close + 2, e)
                         } else -1
                         if (pe >= 0) {
                             val url = cleanUrl(t.subSequence(close + 2, pe).toString())
-                            if (image && close == b + 1) {
-                                // No alt text: nothing would remain visible, so just dim the whole thing.
+                            if (image && url.isNotEmpty()) {
+                                // ![alt](source) / ![alt|300](source). Also allowed as the text of a link.
+                                var alt = t.subSequence(b + 1, close).toString()
+                                var w = 0
+                                val bar = alt.lastIndexOf('|')
+                                if (bar >= 0) {
+                                    w = sizeOption(alt.substring(bar + 1).trim())
+                                    if (w > 0) alt = alt.substring(0, bar)
+                                }
+                                out.add(MdTok(i, pe + 1, MdTok.IMAGE, w, url, alt.trim()))
+                                i = pe + 1
+                            } else if (image) {
+                                // No source: nothing to show.
                                 out.add(MdTok(i, pe + 1, MdTok.DIM))
                                 i = pe + 1
                             } else {
@@ -374,6 +399,18 @@ object MdParser {
                     } else i++
                 }
                 '<' -> {
+                    val img = if (startsWith(t, i + 1, e, "img", true) && i + 4 < e && (t[i + 4] == ' ' || t[i + 4] == '\t')) {
+                        indexOf(t, '>', i + 4, e)
+                    } else -1
+                    if (img > 0) {
+                        val tag = t.subSequence(i + 4, img).toString()
+                        val src = attribute(tag, "src")
+                        if (!src.isNullOrEmpty()) {
+                            out.add(MdTok(i, img + 1, MdTok.IMAGE, sizeOption(attribute(tag, "width") ?: ""), src, attribute(tag, "alt") ?: ""))
+                            i = img + 1
+                            continue
+                        }
+                    }
                     var gt = -1
                     var j = i + 1
                     while (j < e) {
@@ -617,10 +654,58 @@ object MdParser {
         return if (end > i + schemeLen) end else -1
     }
 
-    private fun startsWith(t: CharSequence, i: Int, e: Int, s: String): Boolean {
+    private fun startsWith(t: CharSequence, i: Int, e: Int, s: String, ignoreCase: Boolean = false): Boolean {
         if (i + s.length > e) return false
-        for (k in s.indices) if (t[i + k] != s[k]) return false
+        for (k in s.indices) if (!t[i + k].equals(s[k], ignoreCase)) return false
         return true
+    }
+
+    private val IMAGE_TYPES = arrayOf("png", "jpg", "jpeg", "gif", "webp", "bmp", "heic", "heif", "avif", "svg")
+
+    /** Whether an embed target ("![[name]]") names a picture rather than a note. */
+    private fun isImageName(name: String): Boolean {
+        val dot = name.lastIndexOf('.')
+        if (dot <= 0) return false
+        val ext = name.substring(dot + 1).lowercase()
+        return IMAGE_TYPES.any { it == ext }
+    }
+
+    /** The width of a size option ("300", "300x200", "300px"), or 0 when [s] is not one. */
+    private fun sizeOption(s: String): Int {
+        var n = 0
+        var i = 0
+        while (i < s.length && s[i] in '0'..'9' && i < 5) n = n * 10 + (s[i++] - '0')
+        if (i == 0) return 0
+        var rest = s.substring(i)
+        if (rest == "px" || rest.isEmpty()) return n
+        if (rest[0] != 'x' && rest[0] != 'X') return 0
+        rest = rest.substring(1)
+        return if (rest.isNotEmpty() && rest.all { it in '0'..'9' }) n else 0
+    }
+
+    /** Value of the attribute [name] in the inside of an HTML tag, or null. */
+    private fun attribute(tag: String, name: String): String? {
+        var from = 0
+        while (true) {
+            val k = tag.indexOf(name, from, ignoreCase = true)
+            if (k < 0) return null
+            from = k + name.length
+            if (k > 0 && !tag[k - 1].isWhitespace() && tag[k - 1] != '"' && tag[k - 1] != '\'') continue
+            var j = from
+            while (j < tag.length && tag[j].isWhitespace()) j++
+            if (j >= tag.length || tag[j] != '=') continue
+            j++
+            while (j < tag.length && tag[j].isWhitespace()) j++
+            if (j >= tag.length) return ""
+            val q = tag[j]
+            if (q == '"' || q == '\'') {
+                val end = tag.indexOf(q, j + 1)
+                return if (end < 0) tag.substring(j + 1) else tag.substring(j + 1, end)
+            }
+            var end = j
+            while (end < tag.length && !tag[end].isWhitespace() && tag[end] != '/') end++
+            return tag.substring(j, end)
+        }
     }
 
     private fun isAsciiAlnum(c: Char): Boolean = c in 'a'..'z' || c in 'A'..'Z' || c in '0'..'9'

@@ -12,6 +12,8 @@ import android.widget.ImageButton
 import android.widget.ScrollView
 import android.widget.TextView
 import io.github.cool0707.leafedit.md.MdActions
+import io.github.cool0707.leafedit.md.MdImage
+import io.github.cool0707.leafedit.md.MdImageLine
 import io.github.cool0707.leafedit.md.MdStyler
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -25,6 +27,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowAlertDialog
 import org.robolectric.shadows.ShadowPopupMenu
 import java.io.File
 import java.io.FileOutputStream
@@ -287,5 +290,115 @@ class MainActivityTest {
         assertTrue(e.text.startsWith("- # LeafEdit"))
         assertTrue(e.performUndo())
         shot(a, "09_dark")
+    }
+
+    private fun leafPicture(to: File) {
+        val b = Bitmap.createBitmap(480, 270, Bitmap.Config.ARGB_8888)
+        val c = Canvas(b)
+        val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+        p.shader = android.graphics.LinearGradient(0f, 0f, 480f, 270f, 0xFF2E7D32.toInt(), 0xFFC5E1A5.toInt(), android.graphics.Shader.TileMode.CLAMP)
+        c.drawRect(0f, 0f, 480f, 270f, p)
+        p.shader = null
+        p.color = 0xFFFFF59D.toInt()
+        c.drawCircle(380f, 80f, 45f, p)
+        p.color = 0xFF1B5E20.toInt()
+        c.drawOval(120f, 90f, 330f, 210f, p)
+        to.parentFile!!.mkdirs()
+        FileOutputStream(to).use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    private fun pictureLines(e: EditorView) = e.text.getSpans(0, e.text.length, MdImageLine::class.java)
+
+    /** Waits until every picture is measured, laid out and (after a first drawing pass) decoded. */
+    private fun awaitPictures(a: Activity, spec: String) {
+        val e = editor(a)
+        repeat(300) {
+            idle()
+            val im = e.images.get(spec)
+            if (im.state != MdImage.LOADING && pictureLines(e).none { it.stale() }) {
+                if (im.bitmap != null) return
+                val decor = a.window.decorView
+                decor.draw(Canvas(Bitmap.createBitmap(decor.width, decor.height, Bitmap.Config.ARGB_8888)))
+            }
+            Thread.sleep(10)
+        }
+        throw AssertionError("pictures did not load")
+    }
+
+    @Test fun showsEmbeddedPictures() {
+        val dir = RuntimeEnvironment.getApplication().cacheDir
+        leafPicture(File(dir, "img/leaf.png"))
+        val text = """
+            # Pictures
+
+            A picture on a line of its own takes the place of that line:
+
+            ![A leaf](img/leaf.png)
+
+            With text around it ![small|48](img/leaf.png) it goes below the line.
+
+            - ![in a list|96](img/leaf.png)
+
+            > ![[img/leaf.png|120]] ![[img/leaf.png|60]]
+
+            ![Missing file](img/nothing.png)
+            ![Photo](https://example.com/photo.jpg)
+
+            The end.
+        """.trimIndent() + "\n"
+        val a = launch(viewIntent(file("pictures.md", text))).get()
+        val e = editor(a)
+        awaitPictures(a, "img/leaf.png")
+        assertEquals(480 to 270, e.images.get("img/leaf.png").let { it.w to it.h })
+        assertEquals(MdImage.NOT_FOUND, e.images.get("img/nothing.png").state)
+        assertEquals(MdImage.REMOTE_OFF, e.images.get("https://example.com/photo.jpg").state)
+        assertEquals(6, pictureLines(e).size)
+        shot(a, "12_pictures")
+
+        // Editing the picture's line: its source appears, the picture stays.
+        val h = e.layout.height
+        e.setSelection(text.indexOf("A leaf"))
+        idle()
+        assertTrue(e.layout.height > h)
+        shot(a, "13_picture_line_edit")
+
+        pickMode(a, R.id.modeReading)
+        a.findViewById<ScrollView>(R.id.scroll).scrollTo(0, 100000)
+        awaitPictures(a, "img/leaf.png")
+        shot(a, "14_pictures_reading")
+        pickMode(a, R.id.modeSource)
+        assertEquals(0, pictureLines(e).size)
+    }
+
+    @Test fun pictureSettings() {
+        val f = file("settings.md", "![](a.png)\n")
+        val a = launch(viewIntent(f)).get()
+        val e = editor(a)
+        val prefs = a.getSharedPreferences("leafedit", Activity.MODE_PRIVATE)
+
+        // Web pictures are off until the user agrees to load them.
+        assertEquals(MdImage.REMOTE_OFF, e.images.get("https://example.com/a.png").state)
+        a.onImageAction(MdImage.REMOTE_OFF)
+        idle()
+        val dialog = ShadowAlertDialog.getLatestAlertDialog()
+        dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).performClick()
+        idle()
+        assertTrue(prefs.getBoolean("remote_images", false))
+        assertEquals(MdImage.LOADING, e.images.get("https://example.com/a.png").state)
+
+        // Asking for folder access goes through the system's folder picker; the grant is kept
+        // and remembered for this document.
+        a.onImageAction(MdImage.NO_ACCESS)
+        idle()
+        ShadowAlertDialog.getLatestAlertDialog().getButton(android.app.AlertDialog.BUTTON_POSITIVE).performClick()
+        idle()
+        val started = shadowOf(a).nextStartedActivityForResult
+        assertEquals(Intent.ACTION_OPEN_DOCUMENT_TREE, started.intent.action)
+        val tree = android.provider.DocumentsContract.buildTreeDocumentUri("com.android.externalstorage.documents", "primary:Notes")
+        shadowOf(a).receiveResult(started.intent, Activity.RESULT_OK, Intent().setData(tree))
+        idle()
+        assertTrue(a.contentResolver.persistedUriPermissions.any { it.uri == tree && it.isReadPermission })
+        assertTrue(prefs.getString("recents", "")!!.contains("primary%3ANotes"))
+        assertEquals("![](a.png)\n", e.text.toString())
     }
 }

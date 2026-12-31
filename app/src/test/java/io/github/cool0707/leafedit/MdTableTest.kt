@@ -3,6 +3,7 @@ package io.github.cool0707.leafedit
 import android.graphics.Paint
 import android.text.SpannableStringBuilder
 import android.text.TextPaint
+import io.github.cool0707.leafedit.md.MdImage
 import io.github.cool0707.leafedit.md.MdStyler
 import io.github.cool0707.leafedit.md.MdTableRow
 import org.junit.Assert.assertEquals
@@ -24,6 +25,10 @@ class MdTableTest {
         override fun textColor(): Int = -0x1000000
         override fun lineSpacingMultiplier(): Float = 1.25f
         override fun tableWidthPx(): Int = width
+        val images = HashMap<String, MdImage>()
+        override fun image(spec: String): MdImage = images.getOrPut(spec) { MdImage(spec) }
+        override fun imageStatus(state: Int): String = "status$state"
+        override fun requestBitmap(image: MdImage, widthPx: Int) = Unit
     }
 
     private fun render(src: String): Pair<SpannableStringBuilder, List<MdTableRow>> {

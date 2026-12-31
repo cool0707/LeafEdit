@@ -80,8 +80,29 @@ class MdParserTest {
         val s = "[[Page]] [[Target|Alias]] ![alt](img.png) ![](x.png)"
         val (t, _) = parse(s)
         assertEquals(listOf("Page", "Alias"), t.text(MdTok.WIKILINK, s))
-        assertEquals(listOf("alt"), t.text(MdTok.LINK, s))
-        assertEquals(listOf("![](x.png)"), t.text(MdTok.DIM, s))
+        assertEquals(listOf("![alt](img.png)", "![](x.png)"), t.text(MdTok.IMAGE, s))
+    }
+
+    @Test fun imageEmbeds() {
+        fun images(s: String) = parse(s).first.filter { it.kind == MdTok.IMAGE }
+            .map { "${s.substring(it.start, it.end)} -> ${it.data}|${it.extra}|${it.arg}" }
+        assertEquals(listOf("![a cat](pics/cat%201.png \"title\") -> pics/cat%201.png|a cat|0"), images("see ![a cat](pics/cat%201.png \"title\") here"))
+        assertEquals(listOf("![cat|300](c.png) -> c.png|cat|300"), images("![cat|300](c.png)"))
+        assertEquals(listOf("![a|b](c.png) -> c.png|a|b|0"), images("![a|b](c.png)"))
+        // Obsidian embeds: a picture when the target has a picture's extension, else a note.
+        assertEquals(listOf("![[shot.PNG]] -> shot.PNG||0", "![[a/b.jpg|120x80]] -> a/b.jpg||120", "![[c.webp|caption]] -> c.webp|caption|0"),
+            images("![[shot.PNG]] ![[a/b.jpg|120x80]] ![[c.webp|caption]] ![[note]] ![[doc.pdf]]"))
+        assertEquals(listOf("note", "doc.pdf"), parse("![[note]] ![[doc.pdf]]").first.let { t -> t.text(MdTok.WIKILINK, "![[note]] ![[doc.pdf]]") })
+        // HTML, as used to size pictures in READMEs.
+        assertEquals(listOf("<img src=\"logo.png\" width=\"120\" alt='Logo'> -> logo.png|Logo|120", "<IMG width=50% src=x.gif /> -> x.gif||0"),
+            images("<img src=\"logo.png\" width=\"120\" alt='Logo'> and <IMG width=50% src=x.gif /> <img alt=none> <imgx src=a.png>"))
+        // A picture that is a link.
+        val s = "[![badge](b.png)](https://example.com)"
+        val t = parse(s).first
+        assertEquals(listOf("![badge](b.png)"), t.text(MdTok.IMAGE, s))
+        assertEquals(listOf("https://example.com"), t.filter { it.kind == MdTok.LINK }.map { it.data })
+        // No source: nothing to show.
+        assertEquals(emptyList<String>(), images("![alt]() ![x] !"))
     }
 
     @Test fun lists() {

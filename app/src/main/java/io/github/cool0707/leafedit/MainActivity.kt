@@ -14,6 +14,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import android.text.format.DateUtils
 import android.view.KeyEvent
@@ -37,6 +38,7 @@ import android.widget.Toast
 import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
 import io.github.cool0707.leafedit.md.MdActions
+import io.github.cool0707.leafedit.md.MdImage
 import io.github.cool0707.leafedit.md.MdStyler
 import java.io.File
 import java.nio.charset.Charset
@@ -115,6 +117,8 @@ class MainActivity : Activity(), EditorView.Listener {
     private var anchor = 0
     /** >= 0 while a scroll restore to that offset is waiting for the next layout. */
     private var pendingAnchor = -1
+    /** With [pendingAnchor]: how far the top of the screen was below the top of that line. */
+    private var pendingAnchorDy = 0
 
     private var ioExecutor: ExecutorService? = null
     private val ui = Handler(Looper.getMainLooper())
@@ -236,6 +240,7 @@ class MainActivity : Activity(), EditorView.Listener {
 
     override fun onDestroy() {
         super.onDestroy()
+        editor.images.close()
         ioExecutor?.shutdown()
         ui.removeCallbacksAndMessages(null)
     }
@@ -317,7 +322,9 @@ class MainActivity : Activity(), EditorView.Listener {
                 return
             }
             pendingAnchor = -1
-            restoreAnchor(a)
+            val dy = pendingAnchorDy
+            pendingAnchorDy = 0
+            restoreAnchor(a, dy)
         }
     }
 
@@ -328,13 +335,14 @@ class MainActivity : Activity(), EditorView.Listener {
         return l.getLineStart(l.getLineForVertical(y))
     }
 
-    private fun restoreAnchor(offset: Int) {
+    private fun restoreAnchor(offset: Int, dy: Int) {
         val l = editor.layout
-        if (l == null || offset <= 0) {
+        if (l == null || (offset <= 0 && dy <= 0)) {
             scroll.scrollTo(0, 0)
         } else {
-            val line = l.getLineForOffset(offset.coerceAtMost(editor.length()))
-            scroll.scrollTo(0, l.getLineTop(line) + editor.totalPaddingTop)
+            val line = l.getLineForOffset(offset.coerceIn(0, editor.length()))
+            val inLine = dy.coerceIn(0, (l.getLineBottom(line) - l.getLineTop(line) - 1).coerceAtLeast(0))
+            scroll.scrollTo(0, l.getLineTop(line) + inLine + editor.totalPaddingTop)
         }
         anchor = topAnchor()
     }
@@ -459,6 +467,81 @@ class MainActivity : Activity(), EditorView.Listener {
     }
 
     override fun onZoom(deltaSp: Int) = setFontSize(fontSize() + deltaSp)
+
+    /** Lines are about to grow or shrink as pictures arrive: keep what is on screen where it is. */
+    override fun onImagesReflow() {
+        if (pendingAnchor >= 0) return
+        val l = editor.layout ?: return
+        val y = scroll.scrollY - editor.totalPaddingTop
+        if (y <= 0) return
+        val line = l.getLineForVertical(y)
+        pendingAnchorDy = y - l.getLineTop(line)
+        restoreAnchorLater(l.getLineStart(line))
+    }
+
+    override fun onImageAction(state: Int) {
+        if (state == MdImage.NO_ACCESS) askImageFolder() else if (state == MdImage.REMOTE_OFF) askRemoteImages()
+    }
+
+    // ---------------------------------------------------------------- pictures
+
+    private fun imageBase(): Uri? = doc.uri?.let { recents.imageBase(it.toString()) }?.let(Uri::parse)
+
+    /** Tells the picture loader about the current document. Returns true when pictures must be looked up again. */
+    private fun configureImages(): Boolean =
+        editor.images.configure(doc.uri, imageBase(), sp.getBoolean(P_REMOTE_IMAGES, false))
+
+    private fun reloadImages() {
+        if (!doc.markdown) return
+        keepAnchor()
+        editor.restyleAll()
+    }
+
+    private fun askImageFolder() {
+        AlertDialog.Builder(this)
+            .setTitle(R.string.image_folder_title)
+            .setMessage(R.string.image_folder_message)
+            .setPositiveButton(R.string.choose_folder) { _, _ ->
+                val i = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
+                val at = doc.uri
+                // Start where the document is, when it comes from a provider that has folders.
+                if (at != null && DocumentsContract.isDocumentUri(this, at)) i.putExtra(DocumentsContract.EXTRA_INITIAL_URI, at)
+                try {
+                    startActivityForResult(i, REQ_IMAGE_DIR)
+                } catch (_: ActivityNotFoundException) {
+                    toast(R.string.no_file_picker)
+                }
+            }
+            .setNegativeButton(R.string.cancel, null)
+            .show()
+    }
+
+    private fun askRemoteImages() {
+        AlertDialog.Builder(this)
+            .setTitle(R.string.remote_images)
+            .setMessage(R.string.remote_images_message)
+            .setPositiveButton(R.string.turn_on) { _, _ -> setRemoteImages(true) }
+            .setNegativeButton(R.string.cancel, null)
+            .show()
+    }
+
+    private fun setRemoteImages(on: Boolean) {
+        sp.edit().putBoolean(P_REMOTE_IMAGES, on).apply()
+        if (configureImages()) reloadImages()
+    }
+
+    private fun onImageFolderPicked(tree: Uri) {
+        try {
+            contentResolver.takePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        } catch (_: Exception) {
+            return
+        }
+        doc.uri?.let { recents.setImageBase(it.toString(), tree.toString()) }
+        // What may be read changed even if the document's settings did not.
+        editor.images.reset()
+        configureImages()
+        reloadImages()
+    }
 
     // ---------------------------------------------------------------- UI state
 
@@ -612,6 +695,8 @@ class MainActivity : Activity(), EditorView.Listener {
         m.findItem(R.id.menuWrap).apply { isChecked = sp.getBoolean(P_WRAP, true) || doc.markdown; isEnabled = !doc.markdown }
         m.findItem(R.id.menuMono).apply { isChecked = sp.getBoolean(P_MONO, false) && !doc.markdown; isEnabled = !doc.markdown }
         m.findItem(R.id.menuAutosave).isChecked = sp.getBoolean(P_AUTOSAVE, false)
+        m.findItem(R.id.menuImages).isVisible = doc.markdown
+        m.findItem(R.id.menuRemoteImages).isChecked = sp.getBoolean(P_REMOTE_IMAGES, false)
         m.findItem(R.id.menuEncoding).title =
             "${getString(R.string.encoding)}  (${TextIO.encodingLabel(doc.charset, doc.bom)})"
         m.findItem(R.id.menuEol).title = "${getString(R.string.line_ending)}  (${eolLabel(doc.eol)})"
@@ -634,6 +719,9 @@ class MainActivity : Activity(), EditorView.Listener {
                     applyAppearance()
                 }
                 R.id.menuAutosave -> sp.edit().putBoolean(P_AUTOSAVE, !sp.getBoolean(P_AUTOSAVE, false)).apply()
+                R.id.menuImageFolder -> askImageFolder()
+                R.id.menuRemoteImages ->
+                    if (sp.getBoolean(P_REMOTE_IMAGES, false)) setRemoteImages(false) else askRemoteImages()
                 R.id.menuFontSize -> showFontSizeDialog()
                 R.id.menuTheme -> showThemeDialog()
                 R.id.menuEncoding -> showEncodingDialog()
@@ -934,6 +1022,7 @@ class MainActivity : Activity(), EditorView.Listener {
         loadSeq++
         doc = Doc().also { it.markdown = markdown }
         reading = false
+        configureImages()
         editor.setDocument("", markdown)
         applyMode()
         updateUi()
@@ -998,6 +1087,7 @@ class MainActivity : Activity(), EditorView.Listener {
                     it.forcedCharset = forced != null
                 }
                 reading = false
+                configureImages()
                 editor.setDocument(d.text, doc.markdown, selStart, selEnd)
                 applyMode()
                 updateUi()
@@ -1127,6 +1217,8 @@ class MainActivity : Activity(), EditorView.Listener {
                     }
                     updateUi()
                     rememberRecent(uri, d.name)
+                    // Saved to a (new) place: pictures are looked up relative to it.
+                    if (configureImages()) reloadImages()
                     if (!silent) toast(R.string.saved)
                     val action = pendingAction
                     val target = pendingUri
@@ -1159,6 +1251,7 @@ class MainActivity : Activity(), EditorView.Listener {
                 persist(uri, data)
                 if (uri != doc.uri) runGuarded(ACTION_OPEN_URI, uri)
             }
+            REQ_IMAGE_DIR -> if (uri != null) onImageFolderPicked(uri)
             REQ_SAVE_AS -> if (uri != null) {
                 persist(uri, data)
                 doc.uri = uri
@@ -1252,6 +1345,7 @@ class MainActivity : Activity(), EditorView.Listener {
                             it.revision = 1
                             it.draftRevision = 1
                         }
+                        configureImages()
                         editor.setDocument(text, doc.markdown, selA, selB)
                         applyMode()
                         updateUi()
@@ -1272,6 +1366,7 @@ class MainActivity : Activity(), EditorView.Listener {
         reading = r.reading
         pendingAction = r.pendingAction
         pendingUri = r.pendingUri
+        configureImages()
         editor.setDocument(r.text, doc.markdown, r.selStart, r.selEnd, r.undo)
         applyMode()
         updateUi()
@@ -1305,6 +1400,7 @@ class MainActivity : Activity(), EditorView.Listener {
         const val P_MONO = "mono"
         const val P_SOURCE = "source_mode"
         const val P_AUTOSAVE = "autosave"
+        const val P_REMOTE_IMAGES = "remote_images"
 
         const val S_URI = "s_uri"
         const val S_NAME = "s_name"
@@ -1334,5 +1430,6 @@ class MainActivity : Activity(), EditorView.Listener {
 
         const val REQ_OPEN = 1
         const val REQ_SAVE_AS = 2
+        const val REQ_IMAGE_DIR = 3
     }
 }

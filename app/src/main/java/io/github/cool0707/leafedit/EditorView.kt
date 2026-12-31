@@ -28,6 +28,8 @@ import android.view.inputmethod.EditorInfo
 import android.widget.EditText
 import io.github.cool0707.leafedit.md.MdActions
 import io.github.cool0707.leafedit.md.MdCheckbox
+import io.github.cool0707.leafedit.md.MdImage
+import io.github.cool0707.leafedit.md.MdImageLine
 import io.github.cool0707.leafedit.md.MdLink
 import io.github.cool0707.leafedit.md.MdReveal
 import io.github.cool0707.leafedit.md.MdStyler
@@ -40,7 +42,7 @@ import kotlin.math.roundToInt
  * documents) live span-based styling.
  */
 class EditorView @JvmOverloads constructor(context: Context, attrs: AttributeSet? = null) :
-    EditText(context, attrs), MdStyler.Host {
+    EditText(context, attrs), MdStyler.Host, ImageLoader.Client {
 
     interface Listener {
         /** The text was changed by the user (or by an editing command). */
@@ -48,12 +50,17 @@ class EditorView @JvmOverloads constructor(context: Context, attrs: AttributeSet
         fun onOpenLink(url: String)
         /** Pinch / Ctrl+wheel zoom: change the font size by [deltaSp]. */
         fun onZoom(deltaSp: Int)
+        /** Pictures finished loading: lines are about to change height (keep the scroll position). */
+        fun onImagesReflow()
+        /** A placeholder that needs the user was tapped; [state] is the picture's [MdImage.state]. */
+        fun onImageAction(state: Int)
     }
 
     var listener: Listener? = null
     var undo = UndoHistory()
         private set
     val styler = MdStyler(this)
+    val images = ImageLoader(context, this)
 
     var markdown = false
         private set
@@ -191,6 +198,48 @@ class EditorView @JvmOverloads constructor(context: Context, attrs: AttributeSet
     override fun textColor(): Int = currentTextColor
     override fun lineSpacingMultiplier(): Float = lineSpacingMultiplier
     override fun tableWidthPx(): Int = contentWidth
+    override fun image(spec: String): MdImage = images.get(spec)
+    override fun requestBitmap(image: MdImage, widthPx: Int) = images.requestBitmap(image, widthPx)
+    override fun imageStatus(state: Int): String = context.getString(
+        when (state) {
+            MdImage.LOADING, MdImage.READY -> R.string.img_loading
+            MdImage.NO_ACCESS -> R.string.img_no_access
+            MdImage.NOT_FOUND -> R.string.img_not_found
+            MdImage.REMOTE_OFF -> R.string.img_remote_off
+            MdImage.UNSAVED -> R.string.img_unsaved
+            else -> R.string.img_failed
+        },
+    )
+
+    // ---- ImageLoader.Client ----
+
+    override fun onImagesChanged(layout: Boolean) {
+        if (!layout) {
+            invalidate()
+            return
+        }
+        val t = text
+        var any = false
+        for (sp in t.getSpans(0, t.length, MdImageLine::class.java)) {
+            if (!sp.stale()) continue
+            if (!any) {
+                any = true
+                listener?.onImagesReflow()
+            }
+            // Setting the span again makes the layout measure its line anew.
+            t.setSpan(sp, t.getSpanStart(sp), t.getSpanEnd(sp), t.getSpanFlags(sp))
+        }
+        if (any) {
+            requestLayout()
+            invalidate()
+        }
+    }
+
+    override fun isImageUsed(image: MdImage): Boolean {
+        val t = text
+        for (sp in t.getSpans(0, t.length, MdImageLine::class.java)) if (sp.contains(image)) return true
+        return false
+    }
 
     // ---- document / appearance ----
 
@@ -450,6 +499,12 @@ class EditorView @JvmOverloads constructor(context: Context, attrs: AttributeSet
                     }
                 }
                 if (quick && abs(event.x - downX) <= touchSlop && abs(event.y - downY) <= touchSlop) {
+                    val state = imageActionAt(event.x, event.y)
+                    if (state >= 0) {
+                        val handled = super.onTouchEvent(event)
+                        listener?.onImageAction(state)
+                        return handled
+                    }
                     // A rendered table row is one unit to the text layout: after the normal tap
                     // handling, move the cursor into the cell that was actually tapped.
                     val cell = tableCellOffsetAt(event.x, event.y)
@@ -462,6 +517,33 @@ class EditorView @JvmOverloads constructor(context: Context, attrs: AttributeSet
             }
         }
         return super.onTouchEvent(event)
+    }
+
+    /**
+     * State of the picture placeholder under the given view coordinates when tapping it should do
+     * something (ask for folder access, offer to load web pictures), else -1. While editing, the
+     * first tap only moves the cursor to the line.
+     */
+    private fun imageActionAt(x: Float, y: Float): Int {
+        if (!markdown || styler.mode == MdStyler.MODE_SOURCE) return -1
+        val l = layout ?: return -1
+        val lx = x - totalPaddingLeft + scrollX
+        val ly = y - totalPaddingTop + scrollY
+        if (ly < 0 || ly > l.height) return -1
+        val line = l.getLineForVertical(ly.toInt())
+        val t = text
+        val pos = l.getLineStart(line)
+        for (sp in t.getSpans(pos, pos, MdImageLine::class.java)) {
+            val a = t.getSpanStart(sp)
+            val b = t.getSpanEnd(sp)
+            // Pictures sit on the last display line of their text line.
+            if (a > pos || b <= pos || l.getLineEnd(line) < b) continue
+            val im = sp.imageAt(lx, ly, l.getLineTop(line), l.getLineBottom(line)) ?: continue
+            if (im.state != MdImage.NO_ACCESS && im.state != MdImage.REMOTE_OFF) continue
+            if (!readOnly && t.getSpans(a, a, MdReveal::class.java).none { t.getSpanStart(it) == a }) continue
+            return im.state
+        }
+        return -1
     }
 
     /** Offset of the end of the table cell under the given view coordinates, or -1 when there is none. */

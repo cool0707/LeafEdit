@@ -12,6 +12,12 @@
             <item android:id="@+id/menuTheme" android:title="@string/theme" />
         </menu>
     </item>
+    <item android:id="@+id/menuImages" android:title="@string/images">
+        <menu>
+            <item android:id="@+id/menuImageFolder" android:title="@string/image_folder" />
+            <item android:id="@+id/menuRemoteImages" android:checkable="true" android:title="@string/remote_images" />
+        </menu>
+    </item>
     <item android:id="@+id/menuFile" android:title="@string/file_settings">
         <menu>
             <item android:id="@+id/menuEncoding" android:title="@string/encoding" />

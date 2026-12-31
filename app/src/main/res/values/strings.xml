@@ -104,4 +104,18 @@
 
     <string name="shortcuts">Shortcuts</string>
     <string name="new_file">New file</string>
+    <string name="images">Images</string>
+    <string name="image_folder">Allow folder access…</string>
+    <string name="remote_images">Load images from the web</string>
+    <string name="image_folder_title">Show images</string>
+    <string name="image_folder_message">To show images stored next to this document, allow read access to the folder that contains it (or a folder above it). Choose that folder on the next screen.</string>
+    <string name="choose_folder">Choose folder</string>
+    <string name="remote_images_message">When this is on, images that a document embeds from the web are downloaded and shown. The servers hosting them can see that they were requested.</string>
+    <string name="turn_on">Turn on</string>
+    <string name="img_loading">Loading…</string>
+    <string name="img_no_access">Folder access needed</string>
+    <string name="img_not_found">Not found</string>
+    <string name="img_remote_off">Web image (off)</string>
+    <string name="img_unsaved">Shown after saving</string>
+    <string name="img_failed">Cannot be displayed</string>
 </resources>
