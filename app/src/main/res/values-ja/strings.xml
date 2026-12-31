@@ -1,0 +1,96 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="untitled">無題</string>
+    <string name="files">ファイル</string>
+    <string name="undo">元に戻す</string>
+    <string name="redo">やり直す</string>
+    <string name="more">メニュー</string>
+    <string name="close">閉じる</string>
+    <string name="reading_view">閲覧モード</string>
+    <string name="editing_view">編集</string>
+
+    <string name="new_text">新規テキスト</string>
+    <string name="new_markdown">新規Markdown</string>
+    <string name="open_file">開く…</string>
+    <string name="recent_files">最近使ったファイル</string>
+    <string name="no_recent_files">開いたファイルがここに表示されます。</string>
+    <string name="remove_from_list">一覧から削除</string>
+
+    <string name="save">保存</string>
+    <string name="save_as">名前を付けて保存…</string>
+    <string name="find_replace">検索と置換</string>
+    <string name="view">表示</string>
+    <string name="treat_as_markdown">Markdown</string>
+    <string name="source_mode">ソースモード</string>
+    <string name="word_wrap">右端で折り返す</string>
+    <string name="monospace">等幅フォント</string>
+    <string name="font_size">文字サイズ…</string>
+    <string name="theme">テーマ…</string>
+    <string name="file_settings">ファイル</string>
+    <string name="encoding">文字コード…</string>
+    <string name="line_ending">改行コード…</string>
+    <string name="autosave">自動保存</string>
+
+    <string name="theme_system">システムに従う</string>
+    <string name="theme_light">ライト</string>
+    <string name="theme_dark">ダーク</string>
+    <string name="font_size_value">%1$d sp</string>
+    <string name="eol_lf">LF（Unix・macOS・Android）</string>
+    <string name="eol_crlf">CRLF（Windows）</string>
+    <string name="eol_cr">CR（旧Mac）</string>
+    <string name="reload_with_encoding">開き直す</string>
+    <string name="convert_on_save">保存時に変換</string>
+    <string name="cancel">キャンセル</string>
+    <string name="ok">OK</string>
+
+    <string name="find_hint">検索</string>
+    <string name="replace_hint">置換後の文字列</string>
+    <string name="replace">置換</string>
+    <string name="replace_all">すべて</string>
+    <string name="find_previous">前の一致</string>
+    <string name="find_next">次の一致</string>
+    <string name="match_case">大文字と小文字を区別</string>
+
+    <string name="save_changes_title">変更を保存しますか？</string>
+    <string name="save_changes_message">「%1$s」には保存されていない変更があります。</string>
+    <string name="discard">破棄</string>
+    <string name="saved">保存しました</string>
+    <string name="save_failed">ファイルを保存できませんでした。</string>
+    <string name="save_failed_detail">この場所には保存できませんでした。別の場所にコピーを保存できます。</string>
+    <string name="open_failed">ファイルを開けませんでした。</string>
+    <string name="open_failed_access">このファイルにはアクセスできなくなりました。「開く…」から開き直してください。</string>
+    <string name="file_too_large">ファイルが大きすぎて開けません（上限 16 MB）。</string>
+    <string name="not_a_text_file">テキストファイルではないようです。</string>
+    <string name="unencodable_title">保存できない文字があります</string>
+    <string name="unencodable_message">%1$s では表現できない文字があり、保存すると失われます。</string>
+    <string name="save_as_utf8">UTF-8で保存</string>
+    <string name="save_anyway">そのまま保存</string>
+    <string name="no_app_for_link">このリンクを開けるアプリがありません。</string>
+    <string name="no_file_picker">この端末にはファイル選択画面がありません。</string>
+    <string name="unsaved_reload_blocked">別の文字コードで開き直す前に、変更を保存または破棄してください。</string>
+
+    <string name="fmt_heading">見出し</string>
+    <string name="fmt_bold">太字</string>
+    <string name="fmt_italic">斜体</string>
+    <string name="fmt_strike">打ち消し線</string>
+    <string name="fmt_highlight">ハイライト</string>
+    <string name="fmt_bullet">箇条書き</string>
+    <string name="fmt_ordered">番号付きリスト</string>
+    <string name="fmt_task">チェックボックス</string>
+    <string name="fmt_indent">インデント</string>
+    <string name="fmt_outdent">インデント解除</string>
+    <string name="fmt_quote">引用</string>
+    <string name="fmt_code">インラインコード</string>
+    <string name="fmt_code_block">コードブロック</string>
+    <string name="fmt_link">リンク</string>
+    <string name="heading_1">見出し 1</string>
+    <string name="heading_2">見出し 2</string>
+    <string name="heading_3">見出し 3</string>
+    <string name="heading_4">見出し 4</string>
+    <string name="heading_5">見出し 5</string>
+    <string name="heading_6">見出し 6</string>
+    <string name="heading_none">本文に戻す</string>
+
+    <string name="shortcuts">ショートカット</string>
+    <string name="new_file">新規ファイル</string>
+</resources>

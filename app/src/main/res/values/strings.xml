@@ -1,0 +1,105 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name" translatable="false">LeafEdit</string>
+    <string name="untitled">Untitled</string>
+    <string name="files">Files</string>
+    <string name="undo">Undo</string>
+    <string name="redo">Redo</string>
+    <string name="more">More</string>
+    <string name="close">Close</string>
+    <string name="reading_view">Reading view</string>
+    <string name="editing_view">Edit</string>
+
+    <string name="new_text">New text file</string>
+    <string name="new_markdown">New Markdown file</string>
+    <string name="open_file">Open…</string>
+    <string name="recent_files">Recent files</string>
+    <string name="no_recent_files">Files you open will appear here.</string>
+    <string name="remove_from_list">Remove from list</string>
+
+    <string name="save">Save</string>
+    <string name="save_as">Save as…</string>
+    <string name="find_replace">Find and replace</string>
+    <string name="view">View</string>
+    <string name="treat_as_markdown">Markdown</string>
+    <string name="source_mode">Source mode</string>
+    <string name="word_wrap">Word wrap</string>
+    <string name="monospace">Monospace font</string>
+    <string name="font_size">Font size…</string>
+    <string name="theme">Theme…</string>
+    <string name="file_settings">File</string>
+    <string name="encoding">Encoding…</string>
+    <string name="line_ending">Line endings…</string>
+    <string name="autosave">Save automatically</string>
+
+    <string name="theme_system">Follow system</string>
+    <string name="theme_light">Light</string>
+    <string name="theme_dark">Dark</string>
+    <string name="font_size_value">%1$d sp</string>
+    <string name="eol_lf">LF (Unix, macOS, Android)</string>
+    <string name="eol_crlf">CRLF (Windows)</string>
+    <string name="eol_cr">CR (classic Mac)</string>
+    <string name="reload_with_encoding">Reopen</string>
+    <string name="convert_on_save">Convert on save</string>
+    <string name="cancel">Cancel</string>
+    <string name="ok">OK</string>
+
+    <string name="find_hint">Find</string>
+    <string name="replace_hint">Replace with</string>
+    <string name="replace">Replace</string>
+    <string name="replace_all">All</string>
+    <string name="find_previous">Previous match</string>
+    <string name="find_next">Next match</string>
+    <string name="match_case">Match case</string>
+    <string name="match_case_label" translatable="false">Aa</string>
+
+    <string name="save_changes_title">Save changes?</string>
+    <string name="save_changes_message">“%1$s” has unsaved changes.</string>
+    <string name="discard">Discard</string>
+    <string name="saved">Saved</string>
+    <string name="save_failed">Could not save the file.</string>
+    <string name="save_failed_detail">Could not save to this location. You can save a copy somewhere else instead.</string>
+    <string name="open_failed">Could not open the file.</string>
+    <string name="open_failed_access">This file can no longer be accessed. Open it again from “Open…”.</string>
+    <string name="file_too_large">This file is too large to open (limit 16 MB).</string>
+    <string name="not_a_text_file">This does not look like a text file.</string>
+    <string name="unencodable_title">Characters cannot be saved</string>
+    <string name="unencodable_message">Some characters cannot be represented in %1$s and would be lost.</string>
+    <string name="save_as_utf8">Save as UTF-8</string>
+    <string name="save_anyway">Save anyway</string>
+    <string name="no_app_for_link">No app can open this link.</string>
+    <string name="no_file_picker">No file picker is available on this device.</string>
+    <string name="unsaved_reload_blocked">Save or discard your changes before reopening with another encoding.</string>
+
+    <string name="fmt_heading">Heading</string>
+    <string name="fmt_bold">Bold</string>
+    <string name="fmt_italic">Italic</string>
+    <string name="fmt_strike">Strikethrough</string>
+    <string name="fmt_highlight">Highlight</string>
+    <string name="fmt_bullet">Bulleted list</string>
+    <string name="fmt_ordered">Numbered list</string>
+    <string name="fmt_task">Checkbox</string>
+    <string name="fmt_indent">Indent</string>
+    <string name="fmt_outdent">Outdent</string>
+    <string name="fmt_quote">Quote</string>
+    <string name="fmt_code">Inline code</string>
+    <string name="fmt_code_block">Code block</string>
+    <string name="fmt_link">Link</string>
+    <string name="fmt_heading_label" translatable="false">H</string>
+    <string name="fmt_bold_label" translatable="false">B</string>
+    <string name="fmt_italic_label" translatable="false">I</string>
+    <string name="fmt_strike_label" translatable="false">S</string>
+    <string name="fmt_highlight_label" translatable="false">==</string>
+    <string name="fmt_ordered_label" translatable="false">1.</string>
+    <string name="fmt_code_label" translatable="false">`c`</string>
+    <string name="heading_1">Heading 1</string>
+    <string name="heading_2">Heading 2</string>
+    <string name="heading_3">Heading 3</string>
+    <string name="heading_4">Heading 4</string>
+    <string name="heading_5">Heading 5</string>
+    <string name="heading_6">Heading 6</string>
+    <string name="heading_none">Body text</string>
+
+    <string name="shortcuts">Shortcuts</string>
+    <string name="new_file">New file</string>
+</resources>

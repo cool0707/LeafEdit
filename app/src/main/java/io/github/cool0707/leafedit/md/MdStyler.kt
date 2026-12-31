@@ -1,0 +1,274 @@
+package io.github.cool0707.leafedit.md
+
+import android.graphics.Typeface
+import android.text.Spannable
+import android.text.Spanned
+import android.text.TextPaint
+import android.text.TextUtils
+import kotlin.math.floor
+import kotlin.math.roundToInt
+
+/**
+ * Applies Markdown styling to a [Spannable] as spans, Obsidian "Live Preview" style: syntax markers
+ * are collapsed except on the line the cursor is on. Styling is per line and incremental, so typing
+ * only touches the edited line (plus following lines when a code fence opens or closes).
+ */
+class MdStyler(private val host: Host) {
+
+    interface Host {
+        /** Paint used for measuring list prefixes. */
+        fun measurePaint(): TextPaint
+        fun tabWidthPx(): Float
+        fun densityPx(dp: Float): Float
+    }
+
+    class Colors(
+        @JvmField val marker: Int,
+        @JvmField val secondary: Int,
+        @JvmField val accent: Int,
+        @JvmField val link: Int,
+        @JvmField val tag: Int,
+        @JvmField val codeBg: Int,
+        @JvmField val highlight: Int,
+        @JvmField val quoteBar: Int,
+        @JvmField val rule: Int,
+        @JvmField val onAccent: Int,
+    )
+
+    var colors: Colors = Colors(0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
+    var mode: Int = MODE_LIVE
+
+    private val toks = ArrayList<MdTok>(32)
+
+    /** Styles a whole text that carries no Markdown spans yet. */
+    fun styleAll(text: Spannable, cursor: Int) {
+        val len = text.length
+        var state = LineState.NONE
+        var ls = 0
+        while (true) {
+            val le = lineEnd(text, ls)
+            state = styleLine(text, ls, le, state, isRevealed(ls, le, cursor))
+            if (le >= len) break
+            ls = le + 1
+        }
+    }
+
+    /**
+     * Re-styles the lines touched by an edit covering [from, to] (offsets in the new text) and any
+     * following lines whose block state changed. Returns false when too many lines are affected;
+     * the caller should then rebuild the styling from scratch.
+     */
+    fun restyle(text: Spannable, from: Int, to: Int, cursor: Int): Boolean {
+        val len = text.length
+        var ls = lineStart(text, from.coerceIn(0, len))
+        val target = lineEnd(text, to.coerceIn(0, len))
+        var state = stateBefore(text, ls)
+        var count = 0
+        while (true) {
+            val le = lineEnd(text, ls)
+            if (ls > target && oldStateBefore(text, ls) == state) break
+            if (++count > MAX_INCREMENTAL_LINES) return false
+            clearRange(text, ls, le)
+            state = styleLine(text, ls, le, state, isRevealed(ls, le, cursor))
+            if (le >= len) break
+            ls = le + 1
+        }
+        return true
+    }
+
+    /** Moves the "revealed" line to the one containing [cursor] (-1: none). Live mode only. */
+    fun updateReveal(text: Spannable, cursor: Int) {
+        if (mode != MODE_LIVE) return
+        val len = text.length
+        val target = if (cursor in 0..len) lineStart(text, cursor) else -1
+        var have = false
+        for (sp in text.getSpans(0, len, MdReveal::class.java)) {
+            val a = text.getSpanStart(sp)
+            if (a < 0) continue
+            if (a == target && !have) {
+                have = true
+                continue
+            }
+            restyleLineAt(text, a, false)
+        }
+        if (!have && target >= 0) restyleLineAt(text, target, true)
+    }
+
+    /** Hides the syntax on every revealed line (used when entering reading mode). */
+    fun hideAll(text: Spannable) {
+        for (sp in text.getSpans(0, text.length, MdReveal::class.java)) {
+            val a = text.getSpanStart(sp)
+            if (a >= 0) restyleLineAt(text, a, false)
+        }
+    }
+
+    private fun restyleLineAt(text: Spannable, pos: Int, reveal: Boolean) {
+        val ls = lineStart(text, pos)
+        val le = lineEnd(text, ls)
+        val state = stateBefore(text, ls)
+        clearRange(text, ls, le)
+        styleLine(text, ls, le, state, reveal)
+    }
+
+    private fun isRevealed(ls: Int, le: Int, cursor: Int): Boolean = when (mode) {
+        MODE_SOURCE -> true
+        MODE_LIVE -> cursor in ls..le
+        else -> false
+    }
+
+    private fun stateBefore(text: Spannable, ls: Int): LineState {
+        if (ls <= 0) return LineState.NONE
+        for (sp in text.getSpans(ls - 1, ls - 1, MdCodeLine::class.java)) {
+            if (text.getSpanStart(sp) < ls && text.getSpanEnd(sp) == ls) return sp.after
+        }
+        return LineState.NONE
+    }
+
+    private fun oldStateBefore(text: Spannable, ls: Int): LineState {
+        for (sp in text.getSpans(ls, ls, MdCodeLine::class.java)) {
+            if (text.getSpanStart(sp) == ls) return sp.before
+        }
+        return LineState.NONE
+    }
+
+    /** Removes the styler's spans from the line [rs, re] (re = offset of its line break or text end). */
+    private fun clearRange(text: Spannable, rs: Int, re: Int) {
+        // Query up to and including the line break: after a deletion a line-level span may have
+        // shrunk to cover nothing but this line's break.
+        val qe = if (re < text.length) re + 1 else re
+        for (sp in text.getSpans(rs, qe, MdSpan::class.java)) {
+            val a = text.getSpanStart(sp)
+            val b = text.getSpanEnd(sp)
+            if (a < rs && b <= rs) continue // belongs to the previous line (its span ends after the line break)
+            if (a > re) continue // belongs to the next line
+            text.removeSpan(sp)
+        }
+    }
+
+    private fun styleLine(text: Spannable, ls: Int, le: Int, before: LineState, reveal: Boolean): LineState {
+        val toks = toks
+        toks.clear()
+        val after = MdParser.parseLine(text, ls, le, before, ls == 0, toks)
+        // Line-level spans include the line break so that empty lines are covered too.
+        val pe = if (le < text.length) le + 1 else le
+        val c = colors
+        if (reveal && mode == MODE_LIVE) text.setSpan(MdReveal(), ls, pe, LINE)
+        for (i in 0 until toks.size) {
+            val tk = toks[i]
+            val a = tk.start
+            val b = tk.end
+            when (tk.kind) {
+                MdTok.MARK -> if (reveal) inline(text, MdColor(c.marker), a, b) else inline(text, MdHidden(), a, b)
+                MdTok.DIM -> inline(text, MdColor(c.marker), a, b)
+                MdTok.HEADING -> {
+                    inline(text, MdSize(HEADING_SIZES[tk.arg.coerceIn(1, 6)]), a, b)
+                    inline(text, MdStyle(Typeface.BOLD), a, b)
+                }
+                MdTok.BOLD -> inline(text, MdStyle(Typeface.BOLD), a, b)
+                MdTok.ITALIC -> inline(text, MdStyle(Typeface.ITALIC), a, b)
+                MdTok.STRIKE -> inline(text, MdStrike(), a, b)
+                MdTok.HIGHLIGHT -> inline(text, MdBg(c.highlight), a, b)
+                MdTok.CODE -> {
+                    inline(text, MdMono(), a, b)
+                    inline(text, MdBg(c.codeBg), a, b)
+                }
+                MdTok.LINK -> {
+                    inline(text, MdColor(c.link), a, b)
+                    inline(text, MdLink(tk.data ?: ""), a, b)
+                }
+                MdTok.WIKILINK -> inline(text, MdColor(c.link), a, b)
+                MdTok.TAG -> inline(text, MdColor(c.tag), a, b)
+                MdTok.FOOTNOTE -> {
+                    inline(text, MdColor(c.link), a, b)
+                    inline(text, MdSize(0.85f), a, b)
+                }
+                MdTok.CALLOUT -> {
+                    inline(text, MdStyle(Typeface.BOLD), a, b)
+                    inline(text, MdColor(c.accent), a, b)
+                }
+                MdTok.CODE_LINE -> {
+                    text.setSpan(MdCodeLine(before, after, c.codeBg), ls, pe, LINE)
+                    inline(text, MdMono(), a, b)
+                    val front = before.kind == LineState.K_FRONT || after.kind == LineState.K_FRONT
+                    if (tk.arg != MdTok.FENCE_BODY) inline(text, MdColor(c.marker), a, b)
+                    else if (front) inline(text, MdColor(c.secondary), a, b)
+                }
+                MdTok.QUOTE -> text.setSpan(
+                    MdQuote(tk.arg, host.densityPx(14f).roundToInt(), host.densityPx(3f).roundToInt(), c.quoteBar),
+                    ls, pe, LINE,
+                )
+                MdTok.BULLET -> if (reveal) inline(text, MdColor(c.accent), a, b) else inline(text, MdBullet(c.accent), a, b)
+                MdTok.ORDERED -> inline(text, MdColor(c.accent), a, b)
+                MdTok.TASK_PREFIX -> if (reveal) inline(text, MdColor(c.marker), a, b) else inline(text, MdHidden(), a, b)
+                MdTok.CHECKBOX ->
+                    if (reveal) inline(text, MdColor(c.marker), a, b)
+                    else inline(text, MdCheckbox(tk.arg == 1, c.accent, c.secondary, c.onAccent), a, b)
+                MdTok.TASK_DONE -> {
+                    inline(text, MdStrike(), a, b)
+                    inline(text, MdColor(c.secondary), a, b)
+                }
+                MdTok.HR ->
+                    if (reveal) inline(text, MdColor(c.marker), a, b)
+                    else inline(text, MdHr(c.rule, host.densityPx(1.5f)), a, b)
+                MdTok.TABLE -> inline(text, MdMono(), a, b)
+                MdTok.HANG -> text.setSpan(MdHang(hangWidth(text, ls, tk, reveal)), ls, pe, LINE)
+            }
+        }
+        return after
+    }
+
+    private fun inline(text: Spannable, span: Any, a: Int, b: Int) {
+        if (b > a) text.setSpan(span, a, b, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+    }
+
+    /** Width in pixels of a list item's prefix as displayed, i.e. how far wrapped lines are indented. */
+    private fun hangWidth(text: Spannable, ls: Int, tk: MdTok, reveal: Boolean): Int {
+        val p = host.measurePaint()
+        val space = p.measureText(" ")
+        val tab = host.tabWidthPx().coerceAtLeast(1f)
+        var x = 0f
+        if (reveal && tk.start > ls) x += p.measureText(text, ls, tk.start)
+        var i = tk.start
+        while (i < tk.end) {
+            val ch = text[i]
+            x = if (ch == '\t') (floor(x / tab) + 1f) * tab else if (ch == ' ') x + space else break
+            i++
+        }
+        var hidden = false
+        var box = -1
+        for (k in 0 until toks.size) {
+            val o = toks[k]
+            if (o.kind == MdTok.TASK_PREFIX) hidden = true
+            else if (o.kind == MdTok.CHECKBOX) box = o.start
+        }
+        if (reveal || box < 0) {
+            if (tk.end > i) x += p.measureText(text, i, tk.end)
+        } else {
+            if (!hidden && box > i) x += p.measureText(text, i, box)
+            x += MdCheckbox.widthFor(p.textSize)
+            if (tk.end > box + 3) x += p.measureText(text, box + 3, tk.end)
+        }
+        return x.roundToInt()
+    }
+
+    companion object {
+        /** Syntax hidden except on the cursor line. */
+        const val MODE_LIVE = 0
+        /** All syntax visible (still styled). */
+        const val MODE_SOURCE = 1
+        /** All syntax hidden; the text is not editable. */
+        const val MODE_READING = 2
+
+        private const val MAX_INCREMENTAL_LINES = 400
+        private const val LINE = Spanned.SPAN_INCLUSIVE_EXCLUSIVE
+        private val HEADING_SIZES = floatArrayOf(1f, 1.6f, 1.4f, 1.25f, 1.12f, 1.05f, 1f)
+
+        fun lineStart(text: CharSequence, pos: Int): Int =
+            if (pos <= 0) 0 else TextUtils.lastIndexOf(text, '\n', pos - 1) + 1
+
+        fun lineEnd(text: CharSequence, pos: Int): Int {
+            val i = TextUtils.indexOf(text, '\n', pos)
+            return if (i < 0) text.length else i
+        }
+    }
+}

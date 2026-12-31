@@ -1,0 +1,128 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:id="@+id/root"
+    tools:ignore="MergeRootFrame"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+
+    <LinearLayout
+        android:id="@+id/main"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:orientation="vertical">
+
+        <LinearLayout
+            android:id="@+id/topBar"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="@color/surface"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <ImageButton
+                android:id="@+id/btnFiles"
+                style="@style/BarButton"
+                android:contentDescription="@string/files"
+                android:src="@drawable/ic_menu"
+                android:tooltipText="@string/files" />
+
+            <TextView
+                android:id="@+id/title"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:ellipsize="middle"
+                android:paddingStart="4dp"
+                android:paddingEnd="4dp"
+                android:singleLine="true"
+                android:textColor="@color/text"
+                android:textSize="16sp" />
+
+            <ProgressBar
+                android:id="@+id/progress"
+                style="?android:attr/progressBarStyleSmall"
+                android:layout_width="20dp"
+                android:layout_height="20dp"
+                android:layout_marginEnd="8dp"
+                android:visibility="gone" />
+
+            <ImageButton
+                android:id="@+id/btnUndo"
+                style="@style/BarButton"
+                android:contentDescription="@string/undo"
+                android:src="@drawable/ic_undo"
+                android:tooltipText="@string/undo" />
+
+            <ImageButton
+                android:id="@+id/btnRedo"
+                style="@style/BarButton"
+                android:contentDescription="@string/redo"
+                android:src="@drawable/ic_redo"
+                android:tooltipText="@string/redo" />
+
+            <ImageButton
+                android:id="@+id/btnMode"
+                style="@style/BarButton"
+                android:contentDescription="@string/reading_view"
+                android:src="@drawable/ic_read"
+                android:visibility="gone" />
+
+            <ImageButton
+                android:id="@+id/btnMore"
+                style="@style/BarButton"
+                android:contentDescription="@string/more"
+                android:src="@drawable/ic_more"
+                android:tooltipText="@string/more" />
+        </LinearLayout>
+
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="1dp"
+            android:background="@color/divider" />
+
+        <ViewStub
+            android:id="@+id/findStub"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:inflatedId="@+id/findBar"
+            android:layout="@layout/find_bar" />
+
+        <ScrollView
+            android:id="@+id/scroll"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:fillViewport="true"
+            android:scrollbars="vertical">
+
+            <io.github.cool0707.leafedit.EditorView
+                android:id="@+id/editor"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:background="@null"
+                android:gravity="top|start"
+                android:importantForAutofill="no"
+                android:inputType="textMultiLine"
+                android:lineSpacingMultiplier="1.25"
+                android:paddingTop="12dp"
+                android:paddingBottom="96dp"
+                android:textColor="@color/text"
+                android:textSize="16sp" />
+        </ScrollView>
+
+        <ViewStub
+            android:id="@+id/formatStub"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:inflatedId="@+id/formatBar"
+            android:layout="@layout/format_bar" />
+    </LinearLayout>
+
+    <ViewStub
+        android:id="@+id/panelStub"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:inflatedId="@+id/filePanel"
+        android:layout="@layout/file_panel" />
+</FrameLayout>

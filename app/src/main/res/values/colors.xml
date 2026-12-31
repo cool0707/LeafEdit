@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="bg">#FFFFFF</color>
+    <color name="surface">#F5F6F4</color>
+    <color name="text">#1F2328</color>
+    <color name="text_secondary">#6A717C</color>
+    <color name="icon">#4A5260</color>
+    <color name="divider">#E2E4E1</color>
+    <color name="accent">#2E7D32</color>
+    <color name="on_accent">#FFFFFF</color>
+    <color name="selection">#5581C784</color>
+    <color name="scrim">#66000000</color>
+    <color name="md_marker">#A3A9B2</color>
+    <color name="md_link">#1565C0</color>
+    <color name="md_tag">#2E7D32</color>
+    <color name="md_code_bg">#EEF0ED</color>
+    <color name="md_highlight">#80FFE066</color>
+    <color name="md_quote_bar">#C3C8CE</color>
+    <color name="md_rule">#C9CDD2</color>
+    <color name="find_match">#70FFE066</color>
+    <color name="find_current">#FFFF9E40</color>
+    <color name="launcher_bg">#2E7D32</color>
+</resources>
