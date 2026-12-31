@@ -125,6 +125,13 @@
                 android:contentDescription="@string/fmt_link"
                 android:src="@drawable/ic_link"
                 android:tooltipText="@string/fmt_link" />
+
+            <ImageButton
+                android:id="@+id/fmtTable"
+                style="@style/FormatIcon"
+                android:contentDescription="@string/fmt_table"
+                android:src="@drawable/ic_table"
+                android:tooltipText="@string/fmt_table" />
         </LinearLayout>
     </HorizontalScrollView>
 </LinearLayout>

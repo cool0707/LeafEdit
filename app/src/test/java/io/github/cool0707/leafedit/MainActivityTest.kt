@@ -12,6 +12,7 @@ import android.widget.ImageButton
 import android.widget.ScrollView
 import android.widget.TextView
 import io.github.cool0707.leafedit.md.MdActions
+import io.github.cool0707.leafedit.md.MdStyler
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -24,6 +25,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowPopupMenu
 import java.io.File
 import java.io.FileOutputStream
 
@@ -52,9 +54,10 @@ class MainActivityTest {
         fun main() = println("**not bold**")
         ```
 
-        | Column | Value |
-        |--------|-------|
-        | a      | 1     |
+        | Feature | Notes | Done |
+        |---------|-------|:----:|
+        | Tables | Rendered with **inline** `styles`; long cells wrap inside their column | yes |
+        | Editing | Tap a cell to edit that row as text | yes |
 
         ---
         Tags like #idea and [[wiki links]] are coloured. 日本語の**太字**もOK。
@@ -100,6 +103,14 @@ class MainActivityTest {
         FileOutputStream(File(dir, "$name.png")).use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
+    /** Picks a view from the menu behind the mode button in the top bar. */
+    private fun pickMode(a: Activity, id: Int) {
+        a.findViewById<ImageButton>(R.id.btnMode).performClick()
+        idle()
+        ShadowPopupMenu.getLatestPopupMenu().menu.performIdentifierAction(id, 0)
+        idle()
+    }
+
     private fun editor(a: Activity) = a.findViewById<EditorView>(R.id.editor)
     private fun title(a: Activity) = a.findViewById<TextView>(R.id.title).text.toString()
 
@@ -126,14 +137,23 @@ class MainActivityTest {
         idle()
         shot(a, "03_cursor_on_task")
 
-        a.findViewById<ImageButton>(R.id.btnMode).performClick()
+        // Cursor in a table row: that row is shown as source text, the rest of the table stays rendered.
+        e.setSelection(sample.indexOf("Tap a cell"))
         idle()
+        a.findViewById<ScrollView>(R.id.scroll).scrollTo(0, 100000)
+        shot(a, "11_table_row_edit")
+
+        pickMode(a, R.id.modeReading)
         assertTrue(e.readOnly)
         assertEquals(View.GONE, a.findViewById<View>(R.id.formatBar).visibility)
         shot(a, "04_reading")
-        a.findViewById<ImageButton>(R.id.btnMode).performClick()
-        idle()
+        pickMode(a, R.id.modeSource)
         assertFalse(e.readOnly)
+        assertEquals(MdStyler.MODE_SOURCE, e.styler.mode)
+        assertEquals(View.VISIBLE, a.findViewById<View>(R.id.formatBar).visibility)
+        shot(a, "10_source")
+        pickMode(a, R.id.modeLive)
+        assertEquals(MdStyler.MODE_LIVE, e.styler.mode)
     }
 
     @Test fun opensPlainTextWithCrLfAndSavesItBack() {

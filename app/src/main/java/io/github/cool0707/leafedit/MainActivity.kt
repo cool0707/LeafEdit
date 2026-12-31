@@ -169,7 +169,7 @@ class MainActivity : Activity(), EditorView.Listener {
         findViewById<View>(R.id.btnMore).setOnClickListener { showMenu(it) }
         btnUndo.setOnClickListener { editor.performUndo(); updateUndoButtons() }
         btnRedo.setOnClickListener { editor.performRedo(); updateUndoButtons() }
-        btnMode.setOnClickListener { setReading(!reading) }
+        btnMode.setOnClickListener { showModeMenu(it) }
 
         setupInsets()
         setupAnchorTracking()
@@ -503,9 +503,21 @@ class MainActivity : Activity(), EditorView.Listener {
         }
         editor.setViewMode(mode)
         btnMode.visibility = if (doc.markdown) View.VISIBLE else View.GONE
-        // Like Obsidian, the button shows the view it switches to.
-        btnMode.setImageResource(if (reading) R.drawable.ic_edit else R.drawable.ic_read)
-        val label = getString(if (reading) R.string.editing_view else R.string.reading_view)
+        // The button shows the current view and opens the list of views.
+        btnMode.setImageResource(
+            when (mode) {
+                MdStyler.MODE_READING -> R.drawable.ic_read
+                MdStyler.MODE_SOURCE -> R.drawable.ic_code
+                else -> R.drawable.ic_edit
+            },
+        )
+        val label = getString(R.string.view_mode) + ": " + getString(
+            when (mode) {
+                MdStyler.MODE_READING -> R.string.reading_view
+                MdStyler.MODE_SOURCE -> R.string.source_mode
+                else -> R.string.mode_live
+            },
+        )
         btnMode.contentDescription = label
         btnMode.tooltipText = label
         val showFormat = doc.markdown && !reading
@@ -514,6 +526,26 @@ class MainActivity : Activity(), EditorView.Listener {
         if (reading) hideKeyboard()
         updateUndoButtons()
         findBar?.onDocumentChanged()
+    }
+
+    /** Live preview / source / reading, picked from the button in the top bar. */
+    private fun showModeMenu(anchorView: View) {
+        val pm = PopupMenu(this, anchorView)
+        pm.inflate(R.menu.mode)
+        val current = when {
+            reading -> R.id.modeReading
+            sp.getBoolean(P_SOURCE, false) -> R.id.modeSource
+            else -> R.id.modeLive
+        }
+        pm.menu.findItem(current).isChecked = true
+        pm.setOnMenuItemClickListener { item ->
+            if (item.itemId != R.id.modeReading) {
+                sp.edit().putBoolean(P_SOURCE, item.itemId == R.id.modeSource).apply()
+            }
+            setReading(item.itemId == R.id.modeReading)
+            true
+        }
+        pm.show()
     }
 
     private fun inflateFormatBar() {
@@ -538,6 +570,7 @@ class MainActivity : Activity(), EditorView.Listener {
         on(R.id.fmtOutdent) { MdActions.indent(editor, false) }
         on(R.id.fmtCodeBlock) { MdActions.insertCodeBlock(editor) }
         on(R.id.fmtLink) { MdActions.insertLink(editor) }
+        on(R.id.fmtTable) { MdActions.insertTable(editor) }
         bar.findViewById<View>(R.id.fmtHeading).setOnClickListener { anchorView ->
             val pm = PopupMenu(this, anchorView)
             pm.inflate(R.menu.heading)
@@ -576,7 +609,6 @@ class MainActivity : Activity(), EditorView.Listener {
         pm.inflate(R.menu.main)
         val m = pm.menu
         m.findItem(R.id.menuMarkdown).isChecked = doc.markdown
-        m.findItem(R.id.menuSource).apply { isChecked = sp.getBoolean(P_SOURCE, false); isEnabled = doc.markdown }
         m.findItem(R.id.menuWrap).apply { isChecked = sp.getBoolean(P_WRAP, true) || doc.markdown; isEnabled = !doc.markdown }
         m.findItem(R.id.menuMono).apply { isChecked = sp.getBoolean(P_MONO, false) && !doc.markdown; isEnabled = !doc.markdown }
         m.findItem(R.id.menuAutosave).isChecked = sp.getBoolean(P_AUTOSAVE, false)
@@ -591,11 +623,6 @@ class MainActivity : Activity(), EditorView.Listener {
                 R.id.menuMarkdown -> {
                     doc.markdown = !doc.markdown
                     editor.setMarkdown(doc.markdown)
-                    applyMode()
-                }
-                R.id.menuSource -> {
-                    sp.edit().putBoolean(P_SOURCE, !sp.getBoolean(P_SOURCE, false)).apply()
-                    reading = false
                     applyMode()
                 }
                 R.id.menuWrap -> {
@@ -720,7 +747,10 @@ class MainActivity : Activity(), EditorView.Listener {
             val v = findViewById<ViewStub>(R.id.findStub).inflate()
             fb = FindBar(
                 v, editor, getColor(R.color.find_match), getColor(R.color.find_current),
-                scrollTo = { off -> scroll.post { scrollToOffset(off) } },
+                scrollTo = { off ->
+                    editor.revealLine(off)
+                    scroll.post { scrollToOffset(off) }
+                },
                 onClose = { closeFind() },
             )
             findBar = fb

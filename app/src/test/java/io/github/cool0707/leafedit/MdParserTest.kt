@@ -169,4 +169,28 @@ class MdParserTest {
         assertNull(null)
         assertFalse(false)
     }
+
+    private fun cells(line: String): List<String> {
+        val o = MdParser.splitTableRow(line, 0, line.length)
+        return (0 until o.size / 2).map { line.substring(o[2 * it], o[2 * it + 1]) }
+    }
+
+    @Test fun tableRowsAreSplitIntoCells() {
+        assertEquals(listOf("a", "b c"), cells("| a | b c |"))
+        assertEquals(listOf("a", "b"), cells("|a|b"))
+        assertEquals(listOf("a", "", "c"), cells("  | a |  | c |"))
+        assertEquals(listOf("x \\| y", "z"), cells("| x \\| y | z |"))
+        assertEquals(emptyList<String>(), cells("|"))
+        assertEquals(listOf(""), cells("||"))
+        // An empty cell reports the position after its first blank, so typing there keeps the padding.
+        assertEquals(listOf(2, 2, 5, 5), MdParser.splitTableRow("|  |  |", 0, 7).toList())
+    }
+
+    @Test fun tableDelimiterRowGivesAlignments() {
+        assertEquals(listOf(0, 1, 2, 3), MdParser.tableAlignments("|---|:--|:-:|--:|", 0, 17)!!.toList())
+        assertEquals(listOf(0, 0), MdParser.tableAlignments("| - | - |", 0, 9)!!.toList())
+        assertEquals(null, MdParser.tableAlignments("| a | b |", 0, 9))
+        assertEquals(null, MdParser.tableAlignments("|---|:|", 0, 7))
+        assertEquals(null, MdParser.tableAlignments("|", 0, 1))
+    }
 }

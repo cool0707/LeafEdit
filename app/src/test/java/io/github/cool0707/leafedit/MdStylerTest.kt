@@ -10,6 +10,8 @@ import io.github.cool0707.leafedit.md.MdLink
 import io.github.cool0707.leafedit.md.MdReveal
 import io.github.cool0707.leafedit.md.MdSpan
 import io.github.cool0707.leafedit.md.MdStyler
+import io.github.cool0707.leafedit.md.MdTableLine
+import io.github.cool0707.leafedit.md.MdTableRow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -24,6 +26,9 @@ class MdStylerTest {
         override fun measurePaint(): TextPaint = p
         override fun tabWidthPx(): Float = 80f
         override fun densityPx(dp: Float): Float = dp * 2
+        override fun textColor(): Int = -0x1000000
+        override fun lineSpacingMultiplier(): Float = 1.25f
+        override fun tableWidthPx(): Int = 600
     }
 
     private fun dump(t: Spanned): List<String> = t.getSpans(0, t.length, MdSpan::class.java).map { sp ->
@@ -31,6 +36,8 @@ class MdStylerTest {
             is MdCodeLine -> "${sp.before}>${sp.after}"
             is MdCheckbox -> "${sp.checked}"
             is MdLink -> sp.url
+            is MdTableLine -> "${sp.delimiter}"
+            is MdTableRow -> "${sp.row}/${sp.drawTop}"
             else -> ""
         }
         "${sp.javaClass.simpleName}[${t.getSpanStart(sp)},${t.getSpanEnd(sp)}]$extra"
@@ -107,11 +114,62 @@ class MdStylerTest {
         assertEquals(dump(b), dump(a))
     }
 
+    private fun rows(t: Spanned): List<String> = t.getSpans(0, t.length, MdTableRow::class.java)
+        .sortedBy { t.getSpanStart(it) }
+        .map { "${it.row}@${t.getSpanStart(it)}" + if (it.drawTop) "^" else "" }
+
+    @Test fun tablesAreRenderedExceptOnTheCursorLine() {
+        val s = MdStyler(host)
+        val src = "| a | b |\n|---|:-:|\n| 1 | **2** |\n| 3 | 4 |\n\ntext"
+        val text = SpannableStringBuilder(src)
+        s.styleAll(text, src.length)
+        // Header, rule in place of the delimiter row, two body rows; only the header draws its top border.
+        assertEquals(listOf("0@0^", "-1@10", "1@20", "2@34"), rows(text))
+        // Rendered lines keep no inline styling of their own: it lives in the table's cell layouts.
+        assertEquals(0, text.getSpans(0, src.indexOf("\n\ntext"), MdHidden::class.java).size)
+
+        // Cursor into the first body row: that line turns back into source, the rest stays rendered.
+        s.updateReveal(text, 22)
+        assertEquals(listOf("0@0^", "-1@10", "2@34^"), rows(text))
+        assertEquals(20, text.getSpanStart(text.getSpans(0, text.length, MdReveal::class.java).single()))
+
+        // Breaking the delimiter row turns everything back into source text.
+        text.replace(10, 13, "xyz")
+        assertTrue(s.restyle(text, 10, 13, 22))
+        assertEquals(emptyList<String>(), rows(text))
+        text.replace(10, 13, "|--")
+        assertTrue(s.restyle(text, 10, 13, 22))
+        assertEquals(listOf("0@0^", "-1@10", "2@34^"), rows(text))
+    }
+
+    @Test fun thingsThatAreNotTables() {
+        val s = MdStyler(host)
+        for (src in listOf(
+            "| a | b |\n| 1 | 2 |\n\nx", // no delimiter row
+            "| a | b |\n|---|\n| 1 | 2 |\n\nx", // column count differs
+            "```\n| a |\n|---|\n```\n\nx", // inside a code block
+            "> | a |\n> |---|\n\nx", // inside a quote
+        )) {
+            val text = SpannableStringBuilder(src)
+            s.styleAll(text, src.length)
+            assertEquals(src, emptyList<String>(), rows(text))
+        }
+        s.mode = MdStyler.MODE_SOURCE
+        val text = SpannableStringBuilder("| a |\n|---|\n\nx")
+        s.styleAll(text, text.length)
+        assertEquals(emptyList<String>(), rows(text))
+        s.mode = MdStyler.MODE_READING
+        val read = SpannableStringBuilder("| a |\n|---|\n| b |")
+        s.styleAll(read, 0)
+        assertEquals(listOf("0@0^", "-1@6", "1@12"), rows(read))
+    }
+
     /** The heart of live preview: incremental re-styling must always equal styling from scratch. */
     @Test fun incrementalEqualsFullAfterRandomEdits() {
         val snippets = listOf(
             "a", " ", "\n", "\n\n", "```", "```\n", "~~~", "- ", "- [ ] ", "# ", "> ", "**", "*", "`", "---", "---\n",
             "[x](y)", "1. ", "\t", "==", "#tag ", "text more text", "|", "日本語", "\n```\ncode\n```\n",
+            "| a | b |\n", "|---|---|\n", "| x | **y** |", "\n| h |\n|:-:|\n| c |\n", "|-|-|",
         )
         for (seed in 1..12) {
             val rnd = Random(seed.toLong())

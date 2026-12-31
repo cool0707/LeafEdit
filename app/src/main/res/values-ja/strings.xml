@@ -7,7 +7,8 @@
     <string name="more">メニュー</string>
     <string name="close">閉じる</string>
     <string name="reading_view">閲覧モード</string>
-    <string name="editing_view">編集</string>
+    <string name="view_mode">表示モード</string>
+    <string name="mode_live">ライブプレビュー</string>
 
     <string name="new_text">新規テキスト</string>
     <string name="new_markdown">新規Markdown</string>
@@ -83,6 +84,7 @@
     <string name="fmt_code">インラインコード</string>
     <string name="fmt_code_block">コードブロック</string>
     <string name="fmt_link">リンク</string>
+    <string name="fmt_table">表</string>
     <string name="heading_1">見出し 1</string>
     <string name="heading_2">見出し 2</string>
     <string name="heading_3">見出し 3</string>

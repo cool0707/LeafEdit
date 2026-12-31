@@ -31,6 +31,7 @@ import io.github.cool0707.leafedit.md.MdCheckbox
 import io.github.cool0707.leafedit.md.MdLink
 import io.github.cool0707.leafedit.md.MdReveal
 import io.github.cool0707.leafedit.md.MdStyler
+import io.github.cool0707.leafedit.md.MdTableRow
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -76,6 +77,7 @@ class EditorView @JvmOverloads constructor(context: Context, attrs: AttributeSet
     private var internal = 0
     private var bypassReadOnly = 0
     private var fullRestylePending = false
+    private var contentWidth = 0
 
     private val revealRunnable = Runnable { applyReveal() }
     private val fullRestyleRunnable = Runnable {
@@ -146,7 +148,9 @@ class EditorView @JvmOverloads constructor(context: Context, attrs: AttributeSet
                 val ok = styler.restyle(s, start, start + count, if (a == b) a else -1)
                 if (!ok) scheduleFullRestyle()
             }
-            if (nl >= 0 && nl < s.length && s[nl] == '\n') MdActions.continueList(this@EditorView, s, nl)
+            if (nl >= 0 && nl < s.length && s[nl] == '\n' && !MdActions.continueTable(this@EditorView, s, nl)) {
+                MdActions.continueList(this@EditorView, s, nl)
+            }
             if (wasChanged) listener?.onTextEdited()
         }
     }
@@ -184,6 +188,9 @@ class EditorView @JvmOverloads constructor(context: Context, attrs: AttributeSet
     override fun measurePaint(): TextPaint = paint
     override fun tabWidthPx(): Float = paint.measureText("    ")
     override fun densityPx(dp: Float): Float = dp * resources.displayMetrics.density
+    override fun textColor(): Int = currentTextColor
+    override fun lineSpacingMultiplier(): Float = lineSpacingMultiplier
+    override fun tableWidthPx(): Int = contentWidth
 
     // ---- document / appearance ----
 
@@ -291,6 +298,16 @@ class EditorView @JvmOverloads constructor(context: Context, attrs: AttributeSet
         if (a >= 0 && a == b) styler.updateReveal(t, a)
     }
 
+    /**
+     * Shows the Markdown source of the line at [pos] as if the cursor were on it. Search uses this:
+     * a match inside hidden syntax or a rendered table row would otherwise be invisible.
+     */
+    fun revealLine(pos: Int) {
+        if (!markdown || fullRestylePending) return
+        val t = text
+        if (pos in 0..t.length) styler.updateReveal(t, pos)
+    }
+
     override fun onSelectionChanged(selStart: Int, selEnd: Int) {
         super.onSelectionChanged(selStart, selEnd)
         if (!ready || internal > 0 || !markdown) return
@@ -328,6 +345,8 @@ class EditorView @JvmOverloads constructor(context: Context, attrs: AttributeSet
         val w = MeasureSpec.getSize(widthMeasureSpec)
         val side = if (!noWrap && maxContentWidth > 0 && w > maxContentWidth + 2 * basePadding) (w - maxContentWidth) / 2 else basePadding
         if (side != paddingLeft || side != paddingRight) setPadding(side, paddingTop, side, paddingBottom)
+        // Rendered tables size themselves to the text column; they are measured inside super.onMeasure().
+        contentWidth = if (MeasureSpec.getMode(widthMeasureSpec) == MeasureSpec.UNSPECIFIED) 0 else (w - 2 * side - 1).coerceAtLeast(0)
         super.onMeasure(widthMeasureSpec, heightMeasureSpec)
     }
 
@@ -371,6 +390,7 @@ class EditorView @JvmOverloads constructor(context: Context, attrs: AttributeSet
         if (keyCode == KeyEvent.KEYCODE_TAB && !readOnly && !event.isCtrlPressed && !event.isAltPressed) {
             val a = selectionStart
             val b = selectionEnd
+            if (markdown && a >= 0 && a == b && MdActions.tableTab(this, !event.isShiftPressed)) return true
             if (a >= 0 && (a != b || event.isShiftPressed || (markdown && MdActions.isListLine(text, a)))) {
                 MdActions.indent(this, !event.isShiftPressed)
                 return true
@@ -415,20 +435,49 @@ class EditorView @JvmOverloads constructor(context: Context, attrs: AttributeSet
             MotionEvent.ACTION_MOVE ->
                 if (tapCandidate && (abs(event.x - downX) > touchSlop || abs(event.y - downY) > touchSlop)) tapCandidate = false
             MotionEvent.ACTION_CANCEL -> tapCandidate = false
-            MotionEvent.ACTION_UP -> if (tapCandidate) {
-                tapCandidate = false
-                if (event.eventTime - event.downTime < ViewConfiguration.getLongPressTimeout()) {
-                    val target = tapTargetAt(event.x, event.y)
-                    if (target != null) {
-                        // Swallow the tap so the cursor does not move (and the keyboard does not pop up).
-                        cancelSuper(event)
-                        performTap(target)
-                        return true
+            MotionEvent.ACTION_UP -> {
+                val quick = event.eventTime - event.downTime < ViewConfiguration.getLongPressTimeout()
+                if (tapCandidate) {
+                    tapCandidate = false
+                    if (quick) {
+                        val target = tapTargetAt(event.x, event.y)
+                        if (target != null) {
+                            // Swallow the tap so the cursor does not move (and the keyboard does not pop up).
+                            cancelSuper(event)
+                            performTap(target)
+                            return true
+                        }
+                    }
+                }
+                if (quick && abs(event.x - downX) <= touchSlop && abs(event.y - downY) <= touchSlop) {
+                    // A rendered table row is one unit to the text layout: after the normal tap
+                    // handling, move the cursor into the cell that was actually tapped.
+                    val cell = tableCellOffsetAt(event.x, event.y)
+                    if (cell >= 0) {
+                        val handled = super.onTouchEvent(event)
+                        if (selectionStart == selectionEnd) setSelection(cell.coerceAtMost(text.length))
+                        return handled
                     }
                 }
             }
         }
         return super.onTouchEvent(event)
+    }
+
+    /** Offset of the end of the table cell under the given view coordinates, or -1 when there is none. */
+    private fun tableCellOffsetAt(x: Float, y: Float): Int {
+        if (!markdown || readOnly || styler.mode != MdStyler.MODE_LIVE) return -1
+        val l = layout ?: return -1
+        val lx = x - totalPaddingLeft + scrollX
+        val ly = y - totalPaddingTop + scrollY
+        if (ly < 0 || ly > l.height) return -1
+        val line = l.getLineForVertical(ly.toInt())
+        val ls = l.getLineStart(line)
+        val t = text
+        for (row in t.getSpans(ls, ls, MdTableRow::class.java)) {
+            if (t.getSpanStart(row) == ls) return ls + row.offsetForX(lx - l.getLineLeft(line))
+        }
+        return -1
     }
 
     private fun cancelSuper(event: MotionEvent) {
