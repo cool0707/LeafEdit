@@ -6,6 +6,8 @@ import android.text.TextPaint
 import io.github.cool0707.leafedit.md.MdCheckbox
 import io.github.cool0707.leafedit.md.MdCodeLine
 import io.github.cool0707.leafedit.md.MdHidden
+import io.github.cool0707.leafedit.md.MdImage
+import io.github.cool0707.leafedit.md.MdImageLine
 import io.github.cool0707.leafedit.md.MdLink
 import io.github.cool0707.leafedit.md.MdReveal
 import io.github.cool0707.leafedit.md.MdSpan
@@ -29,6 +31,10 @@ class MdStylerTest {
         override fun textColor(): Int = -0x1000000
         override fun lineSpacingMultiplier(): Float = 1.25f
         override fun tableWidthPx(): Int = 600
+        val images = HashMap<String, MdImage>()
+        override fun image(spec: String): MdImage = images.getOrPut(spec) { MdImage(spec) }
+        override fun imageStatus(state: Int): String = "status$state"
+        override fun requestBitmap(image: MdImage, widthPx: Int) = Unit
     }
 
     private fun dump(t: Spanned): List<String> = t.getSpans(0, t.length, MdSpan::class.java).map { sp ->
@@ -38,6 +44,7 @@ class MdStylerTest {
             is MdLink -> sp.url
             is MdTableLine -> "${sp.delimiter}"
             is MdTableRow -> "${sp.row}/${sp.drawTop}"
+            is MdImageLine -> "${sp.collapsed}"
             else -> ""
         }
         "${sp.javaClass.simpleName}[${t.getSpanStart(sp)},${t.getSpanEnd(sp)}]$extra"
@@ -164,12 +171,41 @@ class MdStylerTest {
         assertEquals(listOf("0@0^", "-1@6", "1@12"), rows(read))
     }
 
+    private fun pictures(t: Spanned): List<String> = t.getSpans(0, t.length, MdImageLine::class.java)
+        .sortedBy { t.getSpanStart(it) }
+        .map { "${t.getSpanStart(it)}" + if (it.collapsed) "c" else "" }
+
+    @Test fun picturesReplaceTheirLineOrGoBelowIt() {
+        val s = MdStyler(host)
+        val src = "![one](a.png)\ntext ![two](b.png) more\n- ![three](c.png)\n> ![[d.png]] ![e](e.png)\n| ![t](t.png) |\n|---|\nend"
+        val text = SpannableStringBuilder(src)
+        s.styleAll(text, src.length)
+        // A line of nothing but pictures collapses to them (also inside a quote); with other
+        // visible content (text, a list bullet) the pictures go below it. None in table rows.
+        assertEquals(listOf("0c", "14", "38", "56c"), pictures(text))
+        assertEquals(setOf("a.png", "b.png", "c.png", "d.png", "e.png"), host.images.keys)
+        // The embed syntax itself is hidden text.
+        val hidden = text.getSpans(0, 13, MdHidden::class.java).single()
+        assertEquals(0 to 13, text.getSpanStart(hidden) to text.getSpanEnd(hidden))
+
+        // Cursor on the first line: its source shows, the picture stays (below the source).
+        s.updateReveal(text, 3)
+        assertEquals(listOf("0", "14", "38", "56c"), pictures(text))
+        assertEquals(0, text.getSpans(0, 13, MdHidden::class.java).size)
+
+        s.mode = MdStyler.MODE_SOURCE
+        val plain = SpannableStringBuilder(src)
+        s.styleAll(plain, 0)
+        assertEquals(emptyList<String>(), pictures(plain))
+    }
+
     /** The heart of live preview: incremental re-styling must always equal styling from scratch. */
     @Test fun incrementalEqualsFullAfterRandomEdits() {
         val snippets = listOf(
             "a", " ", "\n", "\n\n", "```", "```\n", "~~~", "- ", "- [ ] ", "# ", "> ", "**", "*", "`", "---", "---\n",
             "[x](y)", "1. ", "\t", "==", "#tag ", "text more text", "|", "日本語", "\n```\ncode\n```\n",
             "| a | b |\n", "|---|---|\n", "| x | **y** |", "\n| h |\n|:-:|\n| c |\n", "|-|-|",
+            "![a](p.png)", "\n![[q.png|80]]\n", "<img src=r.png>", "![", "](", ")",
         )
         for (seed in 1..12) {
             val rnd = Random(seed.toLong())

@@ -26,6 +26,7 @@ import org.robolectric.Shadows.shadowOf
 class EditorViewTest {
     private lateinit var v: EditorView
     private var edits = 0
+    private val imageActions = ArrayList<Int>()
 
     @Before fun setUp() {
         // Attached to a window, as in the app: posted work (reveal updates, full re-styling) needs it.
@@ -36,6 +37,8 @@ class EditorViewTest {
             override fun onTextEdited() { edits++ }
             override fun onOpenLink(url: String) = Unit
             override fun onZoom(deltaSp: Int) = Unit
+            override fun onImagesReflow() = Unit
+            override fun onImageAction(state: Int) { imageActions.add(state) }
         }
         var now = 0L
         v.undo.clock = { now += 5000; now } // every edit is its own undo step unless stated otherwise

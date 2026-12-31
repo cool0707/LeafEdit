@@ -25,6 +25,12 @@ class MdStyler(private val host: Host) {
         fun lineSpacingMultiplier(): Float
         /** Width available to a table (the text column), or 0 while it is not known yet. */
         fun tableWidthPx(): Int
+        /** The picture an embed with this source refers to (loaded in the background). */
+        fun image(spec: String): MdImage
+        /** Short text shown in place of a picture in the given [MdImage.state]. */
+        fun imageStatus(state: Int): String
+        /** A picture is on screen without its pixels: decode it for a display width of [widthPx]. */
+        fun requestBitmap(image: MdImage, widthPx: Int)
     }
 
     class Colors(
@@ -45,6 +51,7 @@ class MdStyler(private val host: Host) {
 
     private val toks = ArrayList<MdTok>(32)
     private val cellToks = ArrayList<MdTok>(8)
+    private val imageToks = ArrayList<MdTok>(4)
 
     /** Set by [styleLine]: -1 = not a table line, 0 = table row, 1 = delimiter row. */
     private var lineTable = -1
@@ -178,6 +185,8 @@ class MdStyler(private val host: Host) {
         val pe = if (le < text.length) le + 1 else le
         val c = colors
         if (reveal && mode == MODE_LIVE) text.setSpan(MdReveal(), ls, pe, LINE)
+        var indent = 0
+        var table = false
         for (i in 0 until toks.size) {
             val tk = toks[i]
             val a = tk.start
@@ -198,10 +207,11 @@ class MdStyler(private val host: Host) {
                     if (tk.arg != MdTok.FENCE_BODY) inline(text, MdColor(c.marker), a, b)
                     else if (front) inline(text, MdColor(c.secondary), a, b)
                 }
-                MdTok.QUOTE -> text.setSpan(
-                    MdQuote(tk.arg, host.densityPx(14f).roundToInt(), host.densityPx(3f).roundToInt(), c.quoteBar),
-                    ls, pe, LINE,
-                )
+                MdTok.QUOTE -> {
+                    val step = host.densityPx(14f).roundToInt()
+                    indent += tk.arg * step
+                    text.setSpan(MdQuote(tk.arg, step, host.densityPx(3f).roundToInt(), c.quoteBar), ls, pe, LINE)
+                }
                 MdTok.BULLET -> if (reveal) inline(text, MdColor(c.accent), a, b) else inline(text, MdBullet(c.accent), a, b)
                 MdTok.ORDERED -> inline(text, MdColor(c.accent), a, b)
                 MdTok.TASK_PREFIX -> if (reveal) inline(text, MdColor(c.marker), a, b) else inline(text, MdHidden(), a, b)
@@ -216,6 +226,7 @@ class MdStyler(private val host: Host) {
                     if (reveal) inline(text, MdColor(c.marker), a, b)
                     else inline(text, MdHr(c.rule, host.densityPx(1.5f)), a, b)
                 MdTok.TABLE -> {
+                    table = true
                     inline(text, MdMono(), a, b)
                     // Tables inside block quotes stay as source text.
                     if (a == ls) {
@@ -223,11 +234,65 @@ class MdStyler(private val host: Host) {
                         text.setSpan(MdTableLine(tk.arg == 1), ls, pe, LINE)
                     }
                 }
-                MdTok.HANG -> text.setSpan(MdHang(hangWidth(text, ls, tk, reveal)), ls, pe, LINE)
+                MdTok.HANG -> {
+                    val w = hangWidth(text, ls, tk, reveal)
+                    indent += w
+                    text.setSpan(MdHang(w), ls, pe, LINE)
+                }
+                MdTok.IMAGE ->
+                    // Pictures are not shown in source mode or inside table rows.
+                    if (mode == MODE_SOURCE || table) {
+                        inline(text, MdColor(c.marker), a, b)
+                    } else {
+                        if (reveal) inline(text, MdColor(c.marker), a, b) else inline(text, MdHidden(), a, b)
+                        imageToks.add(tk)
+                    }
                 else -> styleInline(text, tk, reveal)
             }
         }
+        if (imageToks.isNotEmpty()) {
+            val im = imageToks
+            val n = im.size
+            text.setSpan(
+                MdImageLine(
+                    host, Array(n) { host.image(im[it].data ?: "") }, IntArray(n) { im[it].arg },
+                    Array(n) { imageLabel(im[it]) }, !reveal && onlyImages(text, ls, le), indent, c,
+                ),
+                ls, pe, LINE,
+            )
+            im.clear()
+        }
         return after
+    }
+
+    /** True when the line shows nothing but pictures once its syntax is hidden. */
+    private fun onlyImages(text: CharSequence, ls: Int, le: Int): Boolean {
+        var i = ls
+        outer@ while (i < le) {
+            if (text[i] == ' ' || text[i] == '\t') {
+                i++
+                continue
+            }
+            for (k in 0 until toks.size) {
+                val tk = toks[k]
+                if ((tk.kind == MdTok.IMAGE || tk.kind == MdTok.MARK) && i >= tk.start && i < tk.end) {
+                    i = tk.end
+                    continue@outer
+                }
+            }
+            return false
+        }
+        return true
+    }
+
+    /** What to call a picture while it cannot be shown: its alt text, or else its file name. */
+    private fun imageLabel(tk: MdTok): String {
+        var s = tk.extra ?: ""
+        if (s.isEmpty()) {
+            val src = tk.data ?: ""
+            if (!src.startsWith("data:")) s = src.substring(src.lastIndexOf('/') + 1)
+        }
+        return if (s.length > 40) s.substring(0, 39) + "…" else s
     }
 
     /** Applies an inline token (emphasis, code, links, ...). */
@@ -237,7 +302,7 @@ class MdStyler(private val host: Host) {
         val c = colors
         when (tk.kind) {
             MdTok.MARK -> if (reveal) inline(text, MdColor(c.marker), a, b) else inline(text, MdHidden(), a, b)
-            MdTok.DIM -> inline(text, MdColor(c.marker), a, b)
+            MdTok.DIM, MdTok.IMAGE -> inline(text, MdColor(c.marker), a, b)
             MdTok.BOLD -> inline(text, MdStyle(Typeface.BOLD), a, b)
             MdTok.ITALIC -> inline(text, MdStyle(Typeface.ITALIC), a, b)
             MdTok.STRIKE -> inline(text, MdStrike(), a, b)

@@ -95,4 +95,18 @@
 
     <string name="shortcuts">ショートカット</string>
     <string name="new_file">新規ファイル</string>
+    <string name="images">画像</string>
+    <string name="image_folder">フォルダへのアクセスを許可…</string>
+    <string name="remote_images">Web 上の画像を読み込む</string>
+    <string name="image_folder_title">画像の表示</string>
+    <string name="image_folder_message">この文書と同じ場所にある画像を表示するには、文書のあるフォルダ（またはその上位フォルダ）の読み取りを許可してください。次の画面でそのフォルダを選びます。</string>
+    <string name="choose_folder">フォルダを選択</string>
+    <string name="remote_images_message">オンにすると、文書に埋め込まれた Web 上の画像をダウンロードして表示します。画像の配信元には、アクセスがあったことが伝わります。</string>
+    <string name="turn_on">オンにする</string>
+    <string name="img_loading">読み込み中…</string>
+    <string name="img_no_access">フォルダへのアクセスが必要</string>
+    <string name="img_not_found">見つかりません</string>
+    <string name="img_remote_off">Web 画像（オフ）</string>
+    <string name="img_unsaved">保存後に表示されます</string>
+    <string name="img_failed">表示できません</string>
 </resources>
