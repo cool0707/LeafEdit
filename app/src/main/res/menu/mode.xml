@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<menu xmlns:android="http://schemas.android.com/apk/res/android">
+    <group android:checkableBehavior="single">
+        <item android:id="@+id/modeLive" android:title="@string/mode_live" />
+        <item android:id="@+id/modeSource" android:title="@string/source_mode" />
+        <item android:id="@+id/modeReading" android:title="@string/reading_view" />
+    </group>
+</menu>

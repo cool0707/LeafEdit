@@ -11,6 +11,7 @@ import io.github.cool0707.leafedit.md.MdHidden
 import io.github.cool0707.leafedit.md.MdReveal
 import io.github.cool0707.leafedit.md.MdSpan
 import io.github.cool0707.leafedit.md.MdStyler
+import io.github.cool0707.leafedit.md.MdTableRow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -240,5 +241,99 @@ class EditorViewTest {
         val spans = v.text.getSpans(0, v.length(), android.text.style.TabStopSpan::class.java)
         assertEquals(before, spans.size)
         assertTrue(spans.all { v.text.getSpanStart(it) == 0 && v.text.getSpanEnd(it) == v.length() })
+    }
+
+    private fun key(code: Int, shift: Boolean = false) {
+        val meta = if (shift) KeyEvent.META_SHIFT_ON else 0
+        v.onKeyDown(code, KeyEvent(0, 0, KeyEvent.ACTION_DOWN, code, 0, meta))
+    }
+
+    @Test fun enterCompletesAndContinuesTables() {
+        v.setDocument("| a | b |", true, 9)
+        type("\n")
+        // A lone header row becomes a table; the cursor lands in the first cell of the new row.
+        assertEquals("| a | b |\n| --- | --- |\n|  |  |", v.text.toString())
+        assertEquals(26, v.selectionStart)
+        type("1")
+        v.setSelection(v.text.length)
+        type("\n")
+        assertEquals("| a | b |\n| --- | --- |\n| 1 |  |\n|  |  |", v.text.toString())
+        // Enter on the empty last row ends the table.
+        v.setSelection(v.text.length)
+        type("\n")
+        assertEquals("| a | b |\n| --- | --- |\n| 1 |  |\n", v.text.toString())
+        // The automatic part is one undo step together with the line break.
+        v.setDocument("| a | b |", true, 9)
+        type("\n")
+        assertTrue(v.performUndo())
+        assertEquals("| a | b |", v.text.toString())
+    }
+
+    @Test fun enterLeavesOtherPipeLinesAlone() {
+        v.setDocument("|x|", true, 3)
+        type("\n")
+        assertEquals("|x|\n", v.text.toString())
+        v.setDocument("```\n| a | b |\n```", true, 13)
+        type("\n")
+        assertEquals("```\n| a | b |\n\n```", v.text.toString())
+        // Enter at the end of the header of an existing table must not add a second delimiter row.
+        v.setDocument("| a | b |\n|---|---|", true, 9)
+        type("\n")
+        assertEquals("| a | b |\n\n|---|---|", v.text.toString())
+    }
+
+    @Test fun tabMovesBetweenTableCells() {
+        val src = "| a | bb |\n|---|---|\n| c | d |"
+        v.setDocument(src, true, 3)
+        key(KeyEvent.KEYCODE_TAB)
+        assertEquals(src.indexOf("bb") + 2, v.selectionStart)
+        key(KeyEvent.KEYCODE_TAB) // skips the delimiter row
+        assertEquals(src.indexOf("c") + 1, v.selectionStart)
+        key(KeyEvent.KEYCODE_TAB)
+        assertEquals(src.indexOf("d") + 1, v.selectionStart)
+        key(KeyEvent.KEYCODE_TAB, shift = true)
+        assertEquals(src.indexOf("c") + 1, v.selectionStart)
+        key(KeyEvent.KEYCODE_TAB, shift = true)
+        assertEquals(src.indexOf("bb") + 2, v.selectionStart)
+        // Tab in the last cell adds a row.
+        v.setSelection(src.length - 2)
+        key(KeyEvent.KEYCODE_TAB)
+        assertEquals(src + "\n|  |  |", v.text.toString())
+        assertEquals(src.length + 3, v.selectionStart)
+    }
+
+    @Test fun insertTableKeepsItOnItsOwnLines() {
+        v.setDocument("intro", true, 5)
+        MdActions.insertTable(v)
+        assertEquals("intro\n\n|  |  |\n| --- | --- |\n|  |  |", v.text.toString())
+        assertEquals(9, v.selectionStart)
+        v.setDocument("", true, 0)
+        MdActions.insertTable(v)
+        assertEquals("|  |  |\n| --- | --- |\n|  |  |", v.text.toString())
+        v.setDocument("a\nb", true, 2)
+        MdActions.insertTable(v)
+        assertEquals("a\n\n|  |  |\n| --- | --- |\n|  |  |\n\nb", v.text.toString())
+    }
+
+    @Test fun tableRowsFollowTheCursor() {
+        val src = "| a | b |\n|---|---|\n| c | d |\n\nend"
+        v.setDocument(src, true, src.length)
+        idle()
+        assertEquals(3, v.text.getSpans(0, src.length, MdTableRow::class.java).size)
+        v.setSelection(src.indexOf("c"))
+        idle()
+        val rows = v.text.getSpans(0, src.length, MdTableRow::class.java).map { it.row }.sorted()
+        assertEquals(listOf(-1, 0), rows)
+        // Search shows the source of the row its current match is in, wherever the cursor is.
+        v.setSelection(src.length)
+        idle()
+        v.revealLine(src.indexOf("b"))
+        assertEquals(listOf(-1, 1), v.text.getSpans(0, src.length, MdTableRow::class.java).map { it.row }.sorted())
+        v.setViewMode(MdStyler.MODE_SOURCE)
+        idle()
+        assertEquals(0, v.text.getSpans(0, src.length, MdTableRow::class.java).size)
+        v.setViewMode(MdStyler.MODE_READING)
+        idle()
+        assertEquals(3, v.text.getSpans(0, src.length, MdTableRow::class.java).size)
     }
 }

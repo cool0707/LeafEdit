@@ -2,6 +2,7 @@ package io.github.cool0707.leafedit.md
 
 import android.graphics.Typeface
 import android.text.Spannable
+import android.text.SpannableStringBuilder
 import android.text.Spanned
 import android.text.TextPaint
 import android.text.TextUtils
@@ -20,6 +21,10 @@ class MdStyler(private val host: Host) {
         fun measurePaint(): TextPaint
         fun tabWidthPx(): Float
         fun densityPx(dp: Float): Float
+        fun textColor(): Int
+        fun lineSpacingMultiplier(): Float
+        /** Width available to a table (the text column), or 0 while it is not known yet. */
+        fun tableWidthPx(): Int
     }
 
     class Colors(
@@ -39,18 +44,32 @@ class MdStyler(private val host: Host) {
     var mode: Int = MODE_LIVE
 
     private val toks = ArrayList<MdTok>(32)
+    private val cellToks = ArrayList<MdTok>(8)
+
+    /** Set by [styleLine]: -1 = not a table line, 0 = table row, 1 = delimiter row. */
+    private var lineTable = -1
+    private val block = ArrayList<TableLineInfo>()
+
+    private class TableLineInfo(@JvmField val ls: Int, @JvmField val le: Int, @JvmField val delimiter: Boolean)
 
     /** Styles a whole text that carries no Markdown spans yet. */
     fun styleAll(text: Spannable, cursor: Int) {
         val len = text.length
         var state = LineState.NONE
         var ls = 0
+        block.clear()
         while (true) {
             val le = lineEnd(text, ls)
             state = styleLine(text, ls, le, state, isRevealed(ls, le, cursor))
+            if (lineTable >= 0) {
+                block.add(TableLineInfo(ls, le, lineTable == 1))
+            } else if (block.isNotEmpty()) {
+                renderBlock(text)
+            }
             if (le >= len) break
             ls = le + 1
         }
+        if (block.isNotEmpty()) renderBlock(text)
     }
 
     /**
@@ -62,6 +81,8 @@ class MdStyler(private val host: Host) {
         val len = text.length
         var ls = lineStart(text, from.coerceIn(0, len))
         val target = lineEnd(text, to.coerceIn(0, len))
+        val first = ls
+        var last = ls
         var state = stateBefore(text, ls)
         var count = 0
         while (true) {
@@ -70,9 +91,11 @@ class MdStyler(private val host: Host) {
             if (++count > MAX_INCREMENTAL_LINES) return false
             clearRange(text, ls, le)
             state = styleLine(text, ls, le, state, isRevealed(ls, le, cursor))
+            last = ls
             if (le >= len) break
             ls = le + 1
         }
+        updateTables(text, first, last)
         return true
     }
 
@@ -108,6 +131,7 @@ class MdStyler(private val host: Host) {
         val state = stateBefore(text, ls)
         clearRange(text, ls, le)
         styleLine(text, ls, le, state, reveal)
+        if (lineTable >= 0) updateTables(text, ls, ls)
     }
 
     private fun isRevealed(ls: Int, le: Int, cursor: Int): Boolean = when (mode) {
@@ -148,6 +172,7 @@ class MdStyler(private val host: Host) {
     private fun styleLine(text: Spannable, ls: Int, le: Int, before: LineState, reveal: Boolean): LineState {
         val toks = toks
         toks.clear()
+        lineTable = -1
         val after = MdParser.parseLine(text, ls, le, before, ls == 0, toks)
         // Line-level spans include the line break so that empty lines are covered too.
         val pe = if (le < text.length) le + 1 else le
@@ -158,29 +183,9 @@ class MdStyler(private val host: Host) {
             val a = tk.start
             val b = tk.end
             when (tk.kind) {
-                MdTok.MARK -> if (reveal) inline(text, MdColor(c.marker), a, b) else inline(text, MdHidden(), a, b)
-                MdTok.DIM -> inline(text, MdColor(c.marker), a, b)
                 MdTok.HEADING -> {
                     inline(text, MdSize(HEADING_SIZES[tk.arg.coerceIn(1, 6)]), a, b)
                     inline(text, MdStyle(Typeface.BOLD), a, b)
-                }
-                MdTok.BOLD -> inline(text, MdStyle(Typeface.BOLD), a, b)
-                MdTok.ITALIC -> inline(text, MdStyle(Typeface.ITALIC), a, b)
-                MdTok.STRIKE -> inline(text, MdStrike(), a, b)
-                MdTok.HIGHLIGHT -> inline(text, MdBg(c.highlight), a, b)
-                MdTok.CODE -> {
-                    inline(text, MdMono(), a, b)
-                    inline(text, MdBg(c.codeBg), a, b)
-                }
-                MdTok.LINK -> {
-                    inline(text, MdColor(c.link), a, b)
-                    inline(text, MdLink(tk.data ?: ""), a, b)
-                }
-                MdTok.WIKILINK -> inline(text, MdColor(c.link), a, b)
-                MdTok.TAG -> inline(text, MdColor(c.tag), a, b)
-                MdTok.FOOTNOTE -> {
-                    inline(text, MdColor(c.link), a, b)
-                    inline(text, MdSize(0.85f), a, b)
                 }
                 MdTok.CALLOUT -> {
                     inline(text, MdStyle(Typeface.BOLD), a, b)
@@ -210,11 +215,161 @@ class MdStyler(private val host: Host) {
                 MdTok.HR ->
                     if (reveal) inline(text, MdColor(c.marker), a, b)
                     else inline(text, MdHr(c.rule, host.densityPx(1.5f)), a, b)
-                MdTok.TABLE -> inline(text, MdMono(), a, b)
+                MdTok.TABLE -> {
+                    inline(text, MdMono(), a, b)
+                    // Tables inside block quotes stay as source text.
+                    if (a == ls) {
+                        lineTable = tk.arg
+                        text.setSpan(MdTableLine(tk.arg == 1), ls, pe, LINE)
+                    }
+                }
                 MdTok.HANG -> text.setSpan(MdHang(hangWidth(text, ls, tk, reveal)), ls, pe, LINE)
+                else -> styleInline(text, tk, reveal)
             }
         }
         return after
+    }
+
+    /** Applies an inline token (emphasis, code, links, ...). */
+    private fun styleInline(text: Spannable, tk: MdTok, reveal: Boolean) {
+        val a = tk.start
+        val b = tk.end
+        val c = colors
+        when (tk.kind) {
+            MdTok.MARK -> if (reveal) inline(text, MdColor(c.marker), a, b) else inline(text, MdHidden(), a, b)
+            MdTok.DIM -> inline(text, MdColor(c.marker), a, b)
+            MdTok.BOLD -> inline(text, MdStyle(Typeface.BOLD), a, b)
+            MdTok.ITALIC -> inline(text, MdStyle(Typeface.ITALIC), a, b)
+            MdTok.STRIKE -> inline(text, MdStrike(), a, b)
+            MdTok.HIGHLIGHT -> inline(text, MdBg(c.highlight), a, b)
+            MdTok.CODE -> {
+                inline(text, MdMono(), a, b)
+                inline(text, MdBg(c.codeBg), a, b)
+            }
+            MdTok.LINK -> {
+                inline(text, MdColor(c.link), a, b)
+                inline(text, MdLink(tk.data ?: ""), a, b)
+            }
+            MdTok.WIKILINK -> inline(text, MdColor(c.link), a, b)
+            MdTok.TAG -> inline(text, MdColor(c.tag), a, b)
+            MdTok.FOOTNOTE -> {
+                inline(text, MdColor(c.link), a, b)
+                inline(text, MdSize(0.85f), a, b)
+            }
+        }
+    }
+
+    // ---- tables ----
+
+    private fun tableLineAt(text: Spannable, ls: Int): MdTableLine? {
+        for (sp in text.getSpans(ls, ls, MdTableLine::class.java)) if (text.getSpanStart(sp) == ls) return sp
+        return null
+    }
+
+    private fun <T> startsAt(text: Spannable, ls: Int, type: Class<T>): Boolean {
+        for (sp in text.getSpans(ls, ls, type)) if (text.getSpanStart(sp) == ls) return true
+        return false
+    }
+
+    /**
+     * Second pass after the lines from the one at [first] to the one at [last] were re-styled:
+     * tables depend on all of their lines (column count and widths), so every table touching or
+     * adjoining those lines is rendered again.
+     */
+    private fun updateTables(text: Spannable, first: Int, last: Int) {
+        val len = text.length
+        var s = lineStart(text, first)
+        while (s > 0) {
+            val p = lineStart(text, s - 1)
+            if (tableLineAt(text, p) == null) break
+            s = p
+        }
+        var e = lineEnd(text, last)
+        while (e < len && tableLineAt(text, e + 1) != null) e = lineEnd(text, e + 1)
+        block.clear()
+        var ls = s
+        while (true) {
+            val le = lineEnd(text, ls)
+            val tl = tableLineAt(text, ls)
+            if (tl != null) block.add(TableLineInfo(ls, le, tl.delimiter))
+            else if (block.isNotEmpty()) renderBlock(text)
+            if (le >= e) break
+            ls = le + 1
+        }
+        if (block.isNotEmpty()) renderBlock(text)
+    }
+
+    /** Renders (or un-renders) the run of consecutive table lines collected in [block], then clears it. */
+    private fun renderBlock(text: Spannable) {
+        val rows = block
+        val table = if (mode == MODE_SOURCE) null else buildTable(text, rows)
+        var prevRendered = false
+        for (i in 0 until rows.size) {
+            val r = rows[i]
+            val revealed = mode == MODE_SOURCE || startsAt(text, r.ls, MdReveal::class.java)
+            if (table != null && !revealed) {
+                clearRange(text, r.ls, r.le)
+                val pe = if (r.le < text.length) r.le + 1 else r.le
+                text.setSpan(MdTableLine(r.delimiter), r.ls, pe, LINE)
+                val row = if (i == 0) 0 else if (i == 1) -1 else i - 1
+                val cells = if (i == 1) NO_CELLS else MdParser.splitTableRow(text, r.ls, r.le)
+                val ends = IntArray(cells.size / 2) { cells[2 * it + 1] - r.ls }
+                text.setSpan(
+                    MdTableRow(table, row, !prevRendered, ends, host.lineSpacingMultiplier()),
+                    r.ls, r.le, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
+                )
+                prevRendered = true
+            } else {
+                if (startsAt(text, r.ls, MdTableRow::class.java)) {
+                    // Was rendered: bring the source styling of the line back.
+                    clearRange(text, r.ls, r.le)
+                    styleLine(text, r.ls, r.le, LineState.NONE, revealed)
+                }
+                prevRendered = false
+            }
+        }
+        rows.clear()
+    }
+
+    /** The table made of [rows], or null when they do not form one (header row + delimiter row). */
+    private fun buildTable(text: Spannable, rows: List<TableLineInfo>): MdTable? {
+        if (rows.size < 2 || rows.size > MAX_TABLE_LINES || rows[0].delimiter || !rows[1].delimiter) return null
+        val aligns = MdParser.tableAlignments(text, rows[1].ls, rows[1].le) ?: return null
+        val n = aligns.size
+        val header = MdParser.splitTableRow(text, rows[0].ls, rows[0].le)
+        if (header.size / 2 != n) return null
+        val cells = Array(rows.size - 1) { k ->
+            val r = rows[if (k == 0) 0 else k + 1]
+            val offs = if (k == 0) header else MdParser.splitTableRow(text, r.ls, r.le)
+            Array<CharSequence>(n) { c ->
+                if (2 * c + 1 < offs.size) cellText(text, offs[2 * c], offs[2 * c + 1], k == 0) else ""
+            }
+        }
+        return MdTable(host, cells, aligns, colors.rule, colors.codeBg)
+    }
+
+    private fun cellText(text: CharSequence, a: Int, b: Int, header: Boolean): CharSequence {
+        if (a >= b) return ""
+        val sb = SpannableStringBuilder(TextUtils.substring(text, a, b))
+        val toks = cellToks
+        toks.clear()
+        MdParser.parseInline(sb, 0, sb.length, toks)
+        for (i in 0 until toks.size) styleInline(sb, toks[i], false)
+        if (header) sb.setSpan(MdStyle(Typeface.BOLD), 0, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        // "<br>" is the usual way to break a line inside a cell.
+        var i = TextUtils.indexOf(sb, "<br")
+        while (i >= 0) {
+            var j = i + 3
+            while (j < sb.length && sb[j] == ' ') j++
+            if (j < sb.length && sb[j] == '/') j++
+            if (j < sb.length && sb[j] == '>') {
+                sb.replace(i, j + 1, "\n")
+                i = TextUtils.indexOf(sb, "<br", i + 1)
+            } else {
+                i = TextUtils.indexOf(sb, "<br", i + 3)
+            }
+        }
+        return sb
     }
 
     private fun inline(text: Spannable, span: Any, a: Int, b: Int) {
@@ -260,6 +415,9 @@ class MdStyler(private val host: Host) {
         const val MODE_READING = 2
 
         private const val MAX_INCREMENTAL_LINES = 400
+        /** Longer tables stay as source text: every edit lays the whole table out again. */
+        private const val MAX_TABLE_LINES = 300
+        private val NO_CELLS = IntArray(0)
         private const val LINE = Spanned.SPAN_INCLUSIVE_EXCLUSIVE
         private val HEADING_SIZES = floatArrayOf(1f, 1.6f, 1.4f, 1.25f, 1.12f, 1.05f, 1f)
 

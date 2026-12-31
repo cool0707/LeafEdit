@@ -6,7 +6,6 @@
     <item android:id="@+id/menuView" android:title="@string/view">
         <menu>
             <item android:id="@+id/menuMarkdown" android:checkable="true" android:title="@string/treat_as_markdown" />
-            <item android:id="@+id/menuSource" android:checkable="true" android:title="@string/source_mode" />
             <item android:id="@+id/menuWrap" android:checkable="true" android:title="@string/word_wrap" />
             <item android:id="@+id/menuMono" android:checkable="true" android:title="@string/monospace" />
             <item android:id="@+id/menuFontSize" android:title="@string/font_size" />

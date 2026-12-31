@@ -1,6 +1,7 @@
 package io.github.cool0707.leafedit.md
 
 import android.text.Editable
+import android.text.Spanned
 import android.text.TextUtils
 import io.github.cool0707.leafedit.EditorView
 
@@ -54,6 +55,147 @@ object MdActions {
         } else {
             t.insert(nl + 1, prefix)
         }
+    }
+
+    // ---- tables ----
+
+    private fun tableLineAt(t: Spanned, ls: Int): MdTableLine? {
+        for (sp in t.getSpans(ls, ls, MdTableLine::class.java)) if (t.getSpanStart(sp) == ls) return sp
+        return null
+    }
+
+    /**
+     * Index of the line at [ls] within its table (0 = header, 1 = delimiter row, ...), or -1 when
+     * the line is not part of a well-formed table.
+     */
+    private fun tableRowIndex(t: Spanned, ls: Int): Int {
+        if (tableLineAt(t, ls) == null) return -1
+        var first = ls
+        var second = -1
+        var index = 0
+        while (first > 0) {
+            val p = lineStart(t, first - 1)
+            if (tableLineAt(t, p) == null) break
+            second = first
+            first = p
+            index++
+        }
+        if (second < 0) {
+            val e = lineEnd(t, first)
+            if (e >= t.length) return -1
+            second = e + 1
+        }
+        val head = tableLineAt(t, first) ?: return -1
+        val delim = tableLineAt(t, second) ?: return -1
+        return if (!head.delimiter && delim.delimiter) index else -1
+    }
+
+    private fun emptyRow(cells: Int): String = "|" + "  |".repeat(cells)
+
+    /**
+     * Called right after the user typed a line break at [nl], at the end of a table line: adds an
+     * empty row, removes the row when it was left empty, or completes a freshly typed header row
+     * into a table. Returns false when the line break has nothing to do with a table.
+     */
+    fun continueTable(v: EditorView, t: Editable, nl: Int): Boolean {
+        val ls = lineStart(t, nl)
+        if (tableLineAt(t, ls) == null) return false
+        if (lineEnd(t, nl + 1) != nl + 1) return false // line break in the middle of a row
+        val cells = MdParser.splitTableRow(t, ls, nl)
+        val n = cells.size / 2
+        if (n == 0) return false
+        val index = tableRowIndex(t, ls)
+        val nextIsTable = nl + 2 <= t.length && nl + 1 < t.length && tableLineAt(t, nl + 2) != null
+        if (index >= 1) {
+            var blank = index >= 2
+            for (c in 0 until n) if (cells[2 * c] != cells[2 * c + 1]) blank = false
+            v.undo.mergeNextIntoPrevious()
+            if (blank && !nextIsTable) {
+                // Enter on an empty last row ends the table.
+                t.delete(ls, nl + 1)
+            } else {
+                t.insert(nl + 1, emptyRow(n))
+                v.setSelection(nl + 3)
+            }
+            return true
+        }
+        // A lone "| a | b |" line: turn it into a table by adding the delimiter row and a first row.
+        val alone = (ls == 0 || tableLineAt(t, lineStart(t, ls - 1)) == null) && !nextIsTable
+        if (alone && n >= 2 && t[nl - 1] == '|') {
+            val delim = "|" + " --- |".repeat(n)
+            v.undo.mergeNextIntoPrevious()
+            t.insert(nl + 1, delim + "\n" + emptyRow(n))
+            v.setSelection(nl + 1 + delim.length + 1 + 2)
+            return true
+        }
+        return false
+    }
+
+    /**
+     * Tab / Shift+Tab inside a table: moves the cursor to the next / previous cell. Tab in the last
+     * cell of the table adds a row. Returns false when the cursor is not in a table.
+     */
+    fun tableTab(v: EditorView, forward: Boolean): Boolean {
+        val t = v.text
+        val pos = v.selectionStart
+        val ls = lineStart(t, pos)
+        val index = tableRowIndex(t, ls)
+        if (index < 0) return false
+        val le = lineEnd(t, ls)
+        val cells = MdParser.splitTableRow(t, ls, le)
+        val n = cells.size / 2
+        var cur = n
+        for (c in 0 until n) {
+            if (pos <= cells[2 * c + 1]) { cur = c; break }
+        }
+        if (index == 1) cur = if (forward) n else -1 // the delimiter row has no cells to stop at
+        if (forward) {
+            if (cur + 1 < n) {
+                v.setSelection(cells[2 * (cur + 1) + 1])
+                return true
+            }
+            var next = if (le < t.length) le + 1 else -1
+            if (next >= 0 && tableLineAt(t, next)?.delimiter == true) {
+                val e = lineEnd(t, next)
+                next = if (e < t.length) e + 1 else -1
+            }
+            if (next >= 0 && tableLineAt(t, next) != null) {
+                val c2 = MdParser.splitTableRow(t, next, lineEnd(t, next))
+                v.setSelection(if (c2.size >= 2) c2[1] else lineEnd(t, next))
+            } else if (!v.readOnly) {
+                val end = if (next >= 0) next - 1 else t.length
+                t.insert(end, "\n" + emptyRow(maxOf(n, 1)))
+                v.setSelection(end + 3)
+            }
+            return true
+        }
+        if (cur - 1 >= 0 && cur - 1 < n) {
+            v.setSelection(cells[2 * (cur - 1) + 1])
+            return true
+        }
+        var prev = if (ls > 0) lineStart(t, ls - 1) else -1
+        if (prev >= 0 && tableLineAt(t, prev)?.delimiter == true) prev = if (prev > 0) lineStart(t, prev - 1) else -1
+        if (prev >= 0 && tableLineAt(t, prev) != null) {
+            val c2 = MdParser.splitTableRow(t, prev, lineEnd(t, prev))
+            v.setSelection(if (c2.size >= 2) c2[c2.size - 1] else lineEnd(t, prev))
+        }
+        return true
+    }
+
+    /** Inserts an empty two-column table at the cursor, on lines of its own. */
+    fun insertTable(v: EditorView) {
+        val t = v.text
+        val at = maxOf(v.selectionStart, v.selectionEnd)
+        if (at < 0) return
+        val ls = lineStart(t, at)
+        val head = when {
+            at > ls -> "\n\n"
+            ls > 0 && lineStart(t, ls - 1) != ls - 1 -> "\n" // the line above has text: keep a blank line between
+            else -> ""
+        }
+        val tail = if (at < t.length && lineEnd(t, at) > at) "\n\n" else if (at < t.length && lineEnd(t, at + 1) > at + 1) "\n" else ""
+        t.insert(at, head + "|  |  |\n| --- | --- |\n|  |  |" + tail)
+        v.setSelection(at + head.length + 2)
     }
 
     /** Wraps the selection in [marker] (or removes it when already wrapped). */

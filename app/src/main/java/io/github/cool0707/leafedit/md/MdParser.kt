@@ -41,6 +41,7 @@ class MdTok(
         /** Text of a completed task. */
         const val TASK_DONE = 17
         const val HR = 18
+        /** Whole line is a table row. arg = 1 for a delimiter row ("|---|---|") */
         const val TABLE = 19
         /** [start, end) is the list prefix that wrapped lines are indented by. arg = 1 for an unordered task */
         const val HANG = 20
@@ -209,7 +210,6 @@ object MdParser {
 
         // Table row
         if (t[p] == '|') {
-            out.add(MdTok(s, le, MdTok.TABLE))
             var delimiter = true
             var dashes = 0
             for (i in p until le) {
@@ -217,12 +217,75 @@ object MdParser {
                 if (ch == '-') dashes++
                 else if (ch != '|' && ch != ':' && ch != ' ' && ch != '\t') { delimiter = false; break }
             }
-            if (delimiter && dashes > 0) out.add(MdTok(s, le, MdTok.DIM))
+            delimiter = delimiter && dashes > 0
+            out.add(MdTok(s, le, MdTok.TABLE, if (delimiter) 1 else 0))
+            if (delimiter) out.add(MdTok(s, le, MdTok.DIM))
             else parseInline(t, s, le, out)
             return
         }
 
         parseInline(t, s, le, out)
+    }
+
+    /**
+     * Splits the table row on the line [ls, le) into cells. Returns start/end offset pairs of the
+     * cell contents with surrounding blanks trimmed (start == end for an empty cell). A backslash
+     * escapes a pipe; the leading and trailing pipes do not produce cells.
+     */
+    fun splitTableRow(t: CharSequence, ls: Int, le: Int): IntArray {
+        var i = ls
+        while (i < le && (t[i] == ' ' || t[i] == '\t')) i++
+        if (i < le && t[i] == '|') i++
+        var res = IntArray(8)
+        var n = 0
+        var cs = i
+        var k = i
+        while (k <= le) {
+            if (k == le || t[k] == '|') {
+                var a = cs
+                while (a < k && (t[a] == ' ' || t[a] == '\t')) a++
+                var b = k
+                while (b > a && (t[b - 1] == ' ' || t[b - 1] == '\t')) b--
+                if (a == b) {
+                    // Nothing after the last pipe is not a cell.
+                    if (k == le) break
+                    // Empty cell: keep one blank on the left when there is one ("|  |").
+                    a = minOf(cs + 1, k)
+                    b = a
+                }
+                if (n + 2 > res.size) res = res.copyOf(res.size * 2)
+                res[n++] = a
+                res[n++] = b
+                cs = k + 1
+            } else if (t[k] == '\\' && k + 1 < le) {
+                k++
+            }
+            k++
+        }
+        return if (n == res.size) res else res.copyOf(n)
+    }
+
+    /**
+     * Column alignments from a table's delimiter row ("| :-- | --: |"), or null when the line is
+     * not a valid delimiter row. Values: 0 = default, 1 = left, 2 = center, 3 = right.
+     */
+    fun tableAlignments(t: CharSequence, ls: Int, le: Int): IntArray? {
+        val cells = splitTableRow(t, ls, le)
+        val n = cells.size / 2
+        if (n == 0) return null
+        val out = IntArray(n)
+        for (c in 0 until n) {
+            var a = cells[2 * c]
+            var b = cells[2 * c + 1]
+            val left = a < b && t[a] == ':'
+            if (left) a++
+            val right = b > a && t[b - 1] == ':'
+            if (right) b--
+            if (a >= b) return null
+            for (i in a until b) if (t[i] != '-') return null
+            out[c] = if (left && right) 2 else if (right) 3 else if (left) 1 else 0
+        }
+        return out
     }
 
     private class Delim(@JvmField val ch: Char, @JvmField var pos: Int, @JvmField var count: Int)
