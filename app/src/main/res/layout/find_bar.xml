@@ -1,0 +1,119 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:background="@color/surface"
+    tools:ignore="Overdraw"
+    android:orientation="vertical">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="48dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <ImageButton
+            android:id="@+id/findExpand"
+            style="@style/BarButton"
+            android:layout_width="40dp"
+            android:contentDescription="@string/replace"
+            android:src="@drawable/ic_chevron" />
+
+        <EditText
+            android:id="@+id/findQuery"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:background="@null"
+            android:hint="@string/find_hint"
+            android:imeOptions="actionSearch|flagNoExtractUi"
+            android:importantForAutofill="no"
+            android:inputType="text"
+            android:singleLine="true"
+            android:textColor="@color/text"
+            android:textColorHint="@color/text_secondary"
+            android:textSize="16sp" />
+
+        <TextView
+            android:id="@+id/findCount"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:paddingStart="6dp"
+            android:paddingEnd="2dp"
+            android:textColor="@color/text_secondary"
+            android:textSize="12sp" />
+
+        <TextView
+            android:id="@+id/findCase"
+            style="@style/FormatButton"
+            android:layout_width="40dp"
+            android:minWidth="40dp"
+            android:contentDescription="@string/match_case"
+            android:text="@string/match_case_label"
+            android:textSize="15sp"
+            android:tooltipText="@string/match_case" />
+
+        <ImageButton
+            android:id="@+id/findPrev"
+            style="@style/BarButton"
+            android:layout_width="40dp"
+            android:contentDescription="@string/find_previous"
+            android:src="@drawable/ic_up" />
+
+        <ImageButton
+            android:id="@+id/findNext"
+            style="@style/BarButton"
+            android:layout_width="40dp"
+            android:contentDescription="@string/find_next"
+            android:src="@drawable/ic_down" />
+
+        <ImageButton
+            android:id="@+id/findClose"
+            style="@style/BarButton"
+            android:layout_width="44dp"
+            android:contentDescription="@string/close"
+            android:src="@drawable/ic_close" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:id="@+id/replaceRow"
+        android:layout_width="match_parent"
+        android:layout_height="48dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="40dp"
+        android:paddingEnd="0dp"
+        android:visibility="gone">
+
+        <EditText
+            android:id="@+id/replaceText"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:background="@null"
+            android:hint="@string/replace_hint"
+            android:imeOptions="flagNoExtractUi"
+            android:importantForAutofill="no"
+            android:inputType="text"
+            android:singleLine="true"
+            android:textColor="@color/text"
+            android:textColorHint="@color/text_secondary"
+            android:textSize="16sp" />
+
+        <TextView
+            android:id="@+id/replaceOne"
+            style="@style/TextButton"
+            android:text="@string/replace" />
+
+        <TextView
+            android:id="@+id/replaceAll"
+            style="@style/TextButton"
+            android:text="@string/replace_all" />
+    </LinearLayout>
+
+    <View
+        android:layout_width="match_parent"
+        android:layout_height="1dp"
+        android:background="@color/divider" />
+</LinearLayout>

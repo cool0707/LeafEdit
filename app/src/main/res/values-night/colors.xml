@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="bg">#1E1F22</color>
+    <color name="surface">#27292D</color>
+    <color name="text">#DCDFE4</color>
+    <color name="text_secondary">#9BA1AB</color>
+    <color name="icon">#B9BEC6</color>
+    <color name="divider">#36393F</color>
+    <color name="accent">#81C784</color>
+    <color name="on_accent">#1E1F22</color>
+    <color name="selection">#55508A54</color>
+    <color name="scrim">#99000000</color>
+    <color name="md_marker">#6C727C</color>
+    <color name="md_link">#6CB6F5</color>
+    <color name="md_tag">#81C784</color>
+    <color name="md_code_bg">#2B2D32</color>
+    <color name="md_highlight">#66B8960A</color>
+    <color name="md_quote_bar">#4B4F57</color>
+    <color name="md_rule">#484C54</color>
+    <color name="find_match">#667A6A12</color>
+    <color name="find_current">#FFB5651D</color>
+</resources>

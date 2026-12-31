@@ -1,0 +1,130 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:background="@color/surface"
+    tools:ignore="Overdraw"
+    android:orientation="vertical">
+
+    <View
+        android:layout_width="match_parent"
+        android:layout_height="1dp"
+        android:background="@color/divider" />
+
+    <HorizontalScrollView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:scrollbars="none">
+
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="48dp"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/fmtHeading"
+                style="@style/FormatButton"
+                android:contentDescription="@string/fmt_heading"
+                android:text="@string/fmt_heading_label"
+                android:textStyle="bold"
+                android:tooltipText="@string/fmt_heading" />
+
+            <TextView
+                android:id="@+id/fmtBold"
+                style="@style/FormatButton"
+                android:contentDescription="@string/fmt_bold"
+                android:text="@string/fmt_bold_label"
+                android:textStyle="bold"
+                android:tooltipText="@string/fmt_bold" />
+
+            <TextView
+                android:id="@+id/fmtItalic"
+                style="@style/FormatButton"
+                android:contentDescription="@string/fmt_italic"
+                android:fontFamily="serif"
+                android:text="@string/fmt_italic_label"
+                android:textStyle="italic"
+                android:tooltipText="@string/fmt_italic" />
+
+            <TextView
+                android:id="@+id/fmtStrike"
+                style="@style/FormatButton"
+                android:contentDescription="@string/fmt_strike"
+                android:text="@string/fmt_strike_label"
+                android:tooltipText="@string/fmt_strike" />
+
+            <TextView
+                android:id="@+id/fmtHighlight"
+                style="@style/FormatButton"
+                android:contentDescription="@string/fmt_highlight"
+                android:text="@string/fmt_highlight_label"
+                android:tooltipText="@string/fmt_highlight" />
+
+            <ImageButton
+                android:id="@+id/fmtBullet"
+                style="@style/FormatIcon"
+                android:contentDescription="@string/fmt_bullet"
+                android:src="@drawable/ic_bullets"
+                android:tooltipText="@string/fmt_bullet" />
+
+            <TextView
+                android:id="@+id/fmtOrdered"
+                style="@style/FormatButton"
+                android:contentDescription="@string/fmt_ordered"
+                android:text="@string/fmt_ordered_label"
+                android:tooltipText="@string/fmt_ordered" />
+
+            <ImageButton
+                android:id="@+id/fmtTask"
+                style="@style/FormatIcon"
+                android:contentDescription="@string/fmt_task"
+                android:src="@drawable/ic_task"
+                android:tooltipText="@string/fmt_task" />
+
+            <ImageButton
+                android:id="@+id/fmtOutdent"
+                style="@style/FormatIcon"
+                android:contentDescription="@string/fmt_outdent"
+                android:src="@drawable/ic_outdent"
+                android:tooltipText="@string/fmt_outdent" />
+
+            <ImageButton
+                android:id="@+id/fmtIndent"
+                style="@style/FormatIcon"
+                android:contentDescription="@string/fmt_indent"
+                android:src="@drawable/ic_indent"
+                android:tooltipText="@string/fmt_indent" />
+
+            <ImageButton
+                android:id="@+id/fmtQuote"
+                style="@style/FormatIcon"
+                android:contentDescription="@string/fmt_quote"
+                android:src="@drawable/ic_quote"
+                android:tooltipText="@string/fmt_quote" />
+
+            <TextView
+                android:id="@+id/fmtCode"
+                style="@style/FormatButton"
+                android:contentDescription="@string/fmt_code"
+                android:fontFamily="monospace"
+                android:text="@string/fmt_code_label"
+                android:textSize="15sp"
+                android:tooltipText="@string/fmt_code" />
+
+            <ImageButton
+                android:id="@+id/fmtCodeBlock"
+                style="@style/FormatIcon"
+                android:contentDescription="@string/fmt_code_block"
+                android:src="@drawable/ic_code"
+                android:tooltipText="@string/fmt_code_block" />
+
+            <ImageButton
+                android:id="@+id/fmtLink"
+                style="@style/FormatIcon"
+                android:contentDescription="@string/fmt_link"
+                android:src="@drawable/ic_link"
+                android:tooltipText="@string/fmt_link" />
+        </LinearLayout>
+    </HorizontalScrollView>
+</LinearLayout>
