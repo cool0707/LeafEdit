@@ -39,6 +39,5 @@
         android:id="@+id/recentRemove"
         style="@style/BarButton"
         android:contentDescription="@string/remove_from_list"
-        android:focusable="false"
         android:src="@drawable/ic_close" />
 </LinearLayout>
