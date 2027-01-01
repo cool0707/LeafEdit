@@ -78,8 +78,8 @@
 
         <View
             android:layout_width="match_parent"
-            android:layout_height="1dp"
-            android:background="@color/divider" />
+            android:layout_height="2dp"
+            android:background="@drawable/accent_gradient" />
 
         <ViewStub
             android:id="@+id/findStub"

@@ -2,6 +2,9 @@ package io.github.cool0707.leafedit
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Rect
 import android.graphics.Typeface
 import android.text.Editable
 import android.text.InputFilter
@@ -24,6 +27,7 @@ import android.view.MenuItem
 import android.view.MotionEvent
 import android.view.ScaleGestureDetector
 import android.view.ViewConfiguration
+import android.view.ViewTreeObserver
 import android.view.inputmethod.EditorInfo
 import android.widget.EditText
 import io.github.cool0707.leafedit.md.MdActions
@@ -31,6 +35,7 @@ import io.github.cool0707.leafedit.md.MdCheckbox
 import io.github.cool0707.leafedit.md.MdImage
 import io.github.cool0707.leafedit.md.MdImageLine
 import io.github.cool0707.leafedit.md.MdLink
+import io.github.cool0707.leafedit.md.MdOverlay
 import io.github.cool0707.leafedit.md.MdReveal
 import io.github.cool0707.leafedit.md.MdStyler
 import io.github.cool0707.leafedit.md.MdTableRow
@@ -198,6 +203,8 @@ class EditorView @JvmOverloads constructor(context: Context, attrs: AttributeSet
     override fun textColor(): Int = currentTextColor
     override fun lineSpacingMultiplier(): Float = lineSpacingMultiplier
     override fun tableWidthPx(): Int = contentWidth
+    override fun accentInkAt(y: Int): Int = accentAt(y, styler.colors.inkStart, styler.colors.inkEnd)
+    override fun accentFillAt(y: Int): Int = accentAt(y, styler.colors.accentStart, styler.colors.accentEnd)
     override fun image(spec: String): MdImage = images.get(spec)
     override fun requestBitmap(image: MdImage, widthPx: Int) = images.requestBitmap(image, widthPx)
     override fun imageStatus(state: Int): String = context.getString(
@@ -386,6 +393,85 @@ class EditorView @JvmOverloads constructor(context: Context, attrs: AttributeSet
         val pos = undo.redo(text)
         if (pos >= 0) setSelection(pos.coerceIn(0, text.length))
         return pos >= 0
+    }
+
+    // ---- drawing ----
+
+    private val visibleNow = Rect()
+    private val drawnVisible = Rect()
+    private var drawnWindowY = Int.MIN_VALUE
+    private var windowY = 0
+    private var windowHeight = 1
+    private val location = IntArray(2)
+    private val overlayPaint = TextPaint()
+
+    /**
+     * Accent colours depend on the position on screen, so a Markdown document is drawn again
+     * whenever the part of it that is on screen changes (that is cheap: the text itself is kept
+     * by the framework, and only what is visible is gone through).
+     */
+    private val preDraw = ViewTreeObserver.OnPreDrawListener {
+        if (markdown && getLocalVisibleRect(visibleNow)) {
+            getLocationInWindow(location)
+            if (location[1] != drawnWindowY || visibleNow != drawnVisible) invalidate()
+        }
+        true
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        viewTreeObserver.addOnPreDrawListener(preDraw)
+    }
+
+    override fun onDetachedFromWindow() {
+        viewTreeObserver.removeOnPreDrawListener(preDraw)
+        super.onDetachedFromWindow()
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        val l = layout
+        if (!markdown || l == null || !getLocalVisibleRect(visibleNow)) {
+            drawnVisible.setEmpty()
+            drawnWindowY = Int.MIN_VALUE
+            super.onDraw(canvas)
+            return
+        }
+        getLocationInWindow(location)
+        windowY = location[1]
+        windowHeight = rootView.height.coerceAtLeast(1)
+        drawnWindowY = windowY
+        drawnVisible.set(visibleNow)
+        // Only what is on screen, plus some margin: a long document is not walked through from
+        // top to bottom on every frame, and pictures far away are not decoded.
+        val margin = visibleNow.height() / 2
+        val top = visibleNow.top - margin
+        val bottom = visibleNow.bottom + margin
+        canvas.save()
+        canvas.clipRect(scrollX, top, scrollX + width, bottom)
+        super.onDraw(canvas)
+        val dy = totalPaddingTop
+        val first = l.getLineForVertical((top - dy).coerceAtLeast(0))
+        val last = l.getLineForVertical((bottom - dy).coerceAtLeast(0))
+        val from = l.getLineStart(first)
+        val to = l.getLineEnd(last)
+        val t = text
+        val spans = t.getSpans(from, to, MdOverlay::class.java)
+        if (spans.isNotEmpty()) {
+            canvas.translate(totalPaddingLeft.toFloat(), dy.toFloat())
+            for (sp in spans) sp.drawOverlay(canvas, l, t, maxOf(from, t.getSpanStart(sp)), minOf(to, t.getSpanEnd(sp)), this, overlayPaint)
+        }
+        canvas.restore()
+    }
+
+    /** The colour between [start] and [end] for the height [y] of the text layout, by its position in the window. */
+    private fun accentAt(y: Int, start: Int, end: Int): Int {
+        val f = ((windowY + totalPaddingTop + y - scrollY).toFloat() / windowHeight).coerceIn(0f, 1f)
+        return Color.argb(
+            255,
+            (Color.red(start) + (Color.red(end) - Color.red(start)) * f).roundToInt(),
+            (Color.green(start) + (Color.green(end) - Color.green(start)) * f).roundToInt(),
+            (Color.blue(start) + (Color.blue(end) - Color.blue(start)) * f).roundToInt(),
+        )
     }
 
     // ---- layout ----

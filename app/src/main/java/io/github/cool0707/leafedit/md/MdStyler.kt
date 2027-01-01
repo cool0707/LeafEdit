@@ -31,12 +31,18 @@ class MdStyler(private val host: Host) {
         fun imageStatus(state: Int): String
         /** A picture is on screen without its pixels: decode it for a display width of [widthPx]. */
         fun requestBitmap(image: MdImage, widthPx: Int)
+        /**
+         * Accent colour for text and small marks at the height [y] of the text layout. It depends
+         * on where that is on screen: yellow-green at the top of the window, green at the bottom.
+         */
+        fun accentInkAt(y: Int): Int
+        /** Like [accentInkAt], for filled shapes. */
+        fun accentFillAt(y: Int): Int
     }
 
     class Colors(
         @JvmField val marker: Int,
         @JvmField val secondary: Int,
-        @JvmField val accent: Int,
         @JvmField val link: Int,
         @JvmField val tag: Int,
         @JvmField val codeBg: Int,
@@ -44,9 +50,15 @@ class MdStyler(private val host: Host) {
         @JvmField val quoteBar: Int,
         @JvmField val rule: Int,
         @JvmField val onAccent: Int,
+        /** Filled accent shapes run from [accentStart] (top of the window) to [accentEnd] (bottom). */
+        @JvmField val accentStart: Int,
+        @JvmField val accentEnd: Int,
+        /** The same for accent-coloured text and small marks. */
+        @JvmField val inkStart: Int,
+        @JvmField val inkEnd: Int,
     )
 
-    var colors: Colors = Colors(0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
+    var colors: Colors = Colors(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
     var mode: Int = MODE_LIVE
 
     private val toks = ArrayList<MdTok>(32)
@@ -198,7 +210,7 @@ class MdStyler(private val host: Host) {
                 }
                 MdTok.CALLOUT -> {
                     inline(text, MdStyle(Typeface.BOLD), a, b)
-                    inline(text, MdColor(c.accent), a, b)
+                    inline(text, MdAccent(), a, b)
                 }
                 MdTok.CODE_LINE -> {
                     text.setSpan(MdCodeLine(before, after, c.codeBg), ls, pe, LINE)
@@ -212,12 +224,13 @@ class MdStyler(private val host: Host) {
                     indent += tk.arg * step
                     text.setSpan(MdQuote(tk.arg, step, host.densityPx(3f).roundToInt(), c.quoteBar), ls, pe, LINE)
                 }
-                MdTok.BULLET -> if (reveal) inline(text, MdColor(c.accent), a, b) else inline(text, MdBullet(c.accent), a, b)
-                MdTok.ORDERED -> inline(text, MdColor(c.accent), a, b)
+                MdTok.BULLET -> if (reveal) inline(text, MdAccent(), a, b) else inline(text, MdBullet(), a, b)
+                MdTok.ORDERED -> inline(text, MdAccent(), a, b)
+                MdTok.TAG -> inline(text, MdAccent(), a, b)
                 MdTok.TASK_PREFIX -> if (reveal) inline(text, MdColor(c.marker), a, b) else inline(text, MdHidden(), a, b)
                 MdTok.CHECKBOX ->
                     if (reveal) inline(text, MdColor(c.marker), a, b)
-                    else inline(text, MdCheckbox(tk.arg == 1, c.accent, c.secondary, c.onAccent), a, b)
+                    else inline(text, MdCheckbox(tk.arg == 1, c.secondary, c.onAccent), a, b)
                 MdTok.TASK_DONE -> {
                     inline(text, MdStrike(), a, b)
                     inline(text, MdColor(c.secondary), a, b)

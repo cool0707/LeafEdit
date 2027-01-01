@@ -5,7 +5,10 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
 import android.text.Layout
+import android.text.Spanned
+import android.text.TextPaint
 import android.text.style.BackgroundColorSpan
+import android.text.style.CharacterStyle
 import android.text.style.ForegroundColorSpan
 import android.text.style.LeadingMarginSpan
 import android.text.style.LineBackgroundSpan
@@ -14,6 +17,7 @@ import android.text.style.ReplacementSpan
 import android.text.style.StrikethroughSpan
 import android.text.style.StyleSpan
 import android.text.style.TypefaceSpan
+import android.text.style.UpdateAppearance
 import android.text.style.UpdateLayout
 import kotlin.math.roundToInt
 
@@ -26,6 +30,52 @@ class MdStyle(style: Int) : StyleSpan(style), MdSpan
 class MdSize(proportion: Float) : RelativeSizeSpan(proportion), MdSpan
 class MdStrike : StrikethroughSpan(), MdSpan
 class MdMono : TypefaceSpan("monospace"), MdSpan
+
+/**
+ * A span whose accent-coloured part is not drawn with the text but on top of it, every time the
+ * view is drawn: its colour depends on where it currently is on screen, while the text itself is
+ * drawn once and then only moved when the document scrolls.
+ */
+interface MdOverlay {
+    /**
+     * Draws the part of the span that lies in [start, end) of [text], in the coordinates of
+     * [layout]. [work] is a scratch paint.
+     */
+    fun drawOverlay(canvas: Canvas, layout: Layout, text: Spanned, start: Int, end: Int, host: MdStyler.Host, work: TextPaint)
+}
+
+/** Accent-coloured text (list numbers, tags, ...): invisible in the text pass, drawn as an overlay. */
+class MdAccent : CharacterStyle(), UpdateAppearance, MdSpan, MdOverlay {
+    override fun updateDrawState(tp: TextPaint) {
+        tp.color = 0
+    }
+
+    override fun drawOverlay(canvas: Canvas, layout: Layout, text: Spanned, start: Int, end: Int, host: MdStyler.Host, work: TextPaint) {
+        var line = layout.getLineForOffset(start)
+        var s = start
+        while (s < end) {
+            val e = minOf(end, layout.getLineEnd(line))
+            if (e > s) {
+                // The text as the layout draws it there (size, weight, strike-through), in our colour.
+                work.set(layout.paint)
+                var replaced = false
+                for (cs in text.getSpans(s, s + 1, CharacterStyle::class.java)) {
+                    if (cs is MdAccent || text.getSpanStart(cs) > s || text.getSpanEnd(cs) <= s) continue
+                    // Something else is shown in place of this text.
+                    if (cs is ReplacementSpan) replaced = true
+                    cs.updateDrawState(work)
+                }
+                if (!replaced) {
+                    work.color = host.accentInkAt((layout.getLineTop(line) + layout.getLineBottom(line)) / 2)
+                    canvas.drawText(text, s, e, layout.getPrimaryHorizontal(s), layout.getLineBaseline(line).toFloat(), work)
+                }
+            }
+            line++
+            if (line >= layout.lineCount) break
+            s = maxOf(e, layout.getLineStart(line))
+        }
+    }
+}
 
 /** Not drawn: carries the destination of a link for tap handling. */
 class MdLink(@JvmField val url: String) : MdSpan
@@ -47,7 +97,7 @@ class MdHidden : ReplacementSpan(), MdSpan {
 }
 
 /** Draws a round bullet in place of the "-", "*" or "+" list marker (same advance, so nothing shifts). */
-class MdBullet(private val color: Int) : ReplacementSpan(), MdSpan {
+class MdBullet : ReplacementSpan(), MdSpan, MdOverlay {
     override fun getSize(paint: Paint, text: CharSequence, start: Int, end: Int, fm: Paint.FontMetricsInt?): Int {
         if (fm != null) paint.getFontMetricsInt(fm)
         return paint.measureText(text, start, end).roundToInt()
@@ -56,25 +106,27 @@ class MdBullet(private val color: Int) : ReplacementSpan(), MdSpan {
     override fun draw(
         canvas: Canvas, text: CharSequence, start: Int, end: Int,
         x: Float, top: Int, y: Int, bottom: Int, paint: Paint,
-    ) {
-        val w = paint.measureText(text, start, end)
-        val oldColor = paint.color
-        val oldStyle = paint.style
-        paint.color = color
-        paint.style = Paint.Style.FILL
-        canvas.drawCircle(x + w / 2f, y + (paint.ascent() + paint.descent()) / 2f, paint.textSize * 0.12f, paint)
-        paint.color = oldColor
-        paint.style = oldStyle
+    ) = Unit
+
+    override fun drawOverlay(canvas: Canvas, layout: Layout, text: Spanned, start: Int, end: Int, host: MdStyler.Host, work: TextPaint) {
+        val a = text.getSpanStart(this)
+        if (a < start) return
+        val line = layout.getLineForOffset(a)
+        work.set(layout.paint)
+        val w = work.measureText(text, a, text.getSpanEnd(this))
+        val y = layout.getLineBaseline(line) + (work.ascent() + work.descent()) / 2f
+        work.color = host.accentInkAt(y.roundToInt())
+        work.style = Paint.Style.FILL
+        canvas.drawCircle(layout.getPrimaryHorizontal(a) + w / 2f, y, work.textSize * 0.12f, work)
     }
 }
 
 /** Draws a task checkbox in place of "[ ]" / "[x]". */
 class MdCheckbox(
     @JvmField val checked: Boolean,
-    private val accent: Int,
     private val border: Int,
     private val check: Int,
-) : ReplacementSpan(), MdSpan {
+) : ReplacementSpan(), MdSpan, MdOverlay {
     private val rect = RectF()
     private val path = Path()
 
@@ -87,6 +139,21 @@ class MdCheckbox(
         canvas: Canvas, text: CharSequence?, start: Int, end: Int,
         x: Float, top: Int, y: Int, bottom: Int, paint: Paint,
     ) {
+        // A checked box is filled with the accent colour: that is the overlay's job.
+        if (!checked) drawBox(canvas, x, y, paint, 0)
+    }
+
+    override fun drawOverlay(canvas: Canvas, layout: Layout, text: Spanned, start: Int, end: Int, host: MdStyler.Host, work: TextPaint) {
+        val a = text.getSpanStart(this)
+        if (!checked || a < start) return
+        val line = layout.getLineForOffset(a)
+        work.set(layout.paint)
+        val y = layout.getLineBaseline(line)
+        val fill = host.accentFillAt((y + (work.ascent() + work.descent()) / 2f).roundToInt())
+        drawBox(canvas, layout.getPrimaryHorizontal(a), y, work, fill)
+    }
+
+    private fun drawBox(canvas: Canvas, x: Float, y: Int, paint: Paint, fillColor: Int) {
         val size = paint.textSize * 0.84f
         val cy = y + (paint.ascent() + paint.descent()) / 2f
         val left = x + paint.textSize * 0.04f
@@ -99,7 +166,7 @@ class MdCheckbox(
         val stroke = size * 0.1f
         if (checked) {
             paint.style = Paint.Style.FILL
-            paint.color = accent
+            paint.color = fillColor
             canvas.drawRoundRect(rect, r, r, paint)
             paint.style = Paint.Style.STROKE
             paint.strokeWidth = stroke * 1.2f
