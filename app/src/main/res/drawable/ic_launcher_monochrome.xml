@@ -3,7 +3,8 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
+    <!-- A leaf with its stem; the midrib is a gap that lets the background through. -->
     <path
         android:fillColor="#FF000000"
-        android:pathData="M37,72C35,50 47,35 74,33C76,58 62,74 41,73.5L52,58L36.5,76L34,73.5Z" />
+        android:pathData="M73.3,32.1C70.5,35.5 64,36.5 57.1,37.6C45.4,39.7 36.1,47.4 37.5,61.3C43.8,51.3 56.5,45.6 66.6,40.2C57.5,46.4 42,52.8 34.2,74.4Q34.1,75.6 36.5,75.9C37.2,73 38.4,70.2 39.9,67.9C43.5,69.6 47.5,70.1 51.2,70C60,70 67,65.5 70.3,57C72.9,50.2 74.6,41 73.3,32.1Z" />
 </vector>

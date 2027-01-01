@@ -225,6 +225,18 @@ class MainActivityTest {
         val x = loc[0] + title.width - 4
         near(mix(start, end, (loc[1] + 2) / h), bmp.getPixel(x, loc[1] + 2), "panel header top")
         near(mix(start, end, (loc[1] + title.height - 2) / h), bmp.getPixel(x, loc[1] + title.height - 2), "panel header bottom")
+        // The band at the left edge runs down the whole window, from yellow-green to green.
+        val band = panel.findViewById<View>(R.id.panelBand)
+        band.getLocationInWindow(loc)
+        assertEquals(0, loc[0])
+        assertEquals(0, loc[1])
+        assertEquals(a.window.decorView.height, band.height)
+        val bx = band.width / 2
+        for (by in intArrayOf(3, band.height / 2, band.height - 3)) {
+            near(mix(start, end, by / h), bmp.getPixel(bx, by), "band at $by")
+        }
+        near(start, bmp.getPixel(bx, 0), "band top")
+        near(end, bmp.getPixel(bx, band.height - 1), "band bottom")
         hidePanelForTest(a)
         val line = a.findViewById<View>(R.id.topLine)
         line.getLocationInWindow(loc)
