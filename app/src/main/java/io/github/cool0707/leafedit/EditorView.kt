@@ -3,7 +3,6 @@ package io.github.cool0707.leafedit
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Canvas
-import android.graphics.Color
 import android.graphics.Rect
 import android.graphics.Typeface
 import android.text.Editable
@@ -465,13 +464,7 @@ class EditorView @JvmOverloads constructor(context: Context, attrs: AttributeSet
 
     /** The colour between [start] and [end] for the height [y] of the text layout, by its position in the window. */
     private fun accentAt(y: Int, start: Int, end: Int): Int {
-        val f = ((windowY + totalPaddingTop + y - scrollY).toFloat() / windowHeight).coerceIn(0f, 1f)
-        return Color.argb(
-            255,
-            (Color.red(start) + (Color.red(end) - Color.red(start)) * f).roundToInt(),
-            (Color.green(start) + (Color.green(end) - Color.green(start)) * f).roundToInt(),
-            (Color.blue(start) + (Color.blue(end) - Color.blue(start)) * f).roundToInt(),
-        )
+        return AccentDrawable.mix(start, end, (windowY + totalPaddingTop + y - scrollY).toFloat() / windowHeight)
     }
 
     // ---- layout ----

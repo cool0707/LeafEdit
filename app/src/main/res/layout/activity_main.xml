@@ -77,9 +77,9 @@
         </LinearLayout>
 
         <View
+            android:id="@+id/topLine"
             android:layout_width="match_parent"
-            android:layout_height="2dp"
-            android:background="@drawable/accent_gradient" />
+            android:layout_height="2dp" />
 
         <ViewStub
             android:id="@+id/findStub"
