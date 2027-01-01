@@ -19,71 +19,84 @@
         android:clickable="true"
         android:elevation="12dp"
         android:focusable="false"
-        android:orientation="vertical">
+        android:orientation="horizontal">
 
-        <TextView
-            android:id="@+id/panelTitle"
-            android:layout_width="match_parent"
-            android:layout_height="56dp"
-            android:gravity="center_vertical"
-            android:paddingStart="20dp"
-            android:paddingEnd="20dp"
-            android:text="@string/app_name"
-            android:textColor="@color/on_accent"
-            android:textSize="20sp"
-            android:textStyle="bold" />
-
-        <TextView
-            android:id="@+id/panelNewText"
-            style="@style/PanelRow"
-            android:drawableStart="@drawable/ic_add"
-            android:text="@string/new_text" />
-
-        <TextView
-            android:id="@+id/panelNewMd"
-            style="@style/PanelRow"
-            android:drawableStart="@drawable/ic_add"
-            android:text="@string/new_markdown" />
-
-        <TextView
-            android:id="@+id/panelOpen"
-            style="@style/PanelRow"
-            android:drawableStart="@drawable/ic_folder"
-            android:text="@string/open_file" />
-
+        <!-- A band down the whole window, so the panel shows all of the accent gradient. -->
         <View
-            android:layout_width="match_parent"
-            android:layout_height="1dp"
-            android:layout_marginTop="8dp"
-            android:background="@color/divider" />
+            android:id="@+id/panelBand"
+            android:layout_width="6dp"
+            android:layout_height="match_parent" />
 
-        <TextView
+        <LinearLayout
+            android:id="@+id/panelContent"
             android:layout_width="match_parent"
-            android:layout_height="40dp"
-            android:gravity="center_vertical"
-            android:paddingStart="20dp"
-            android:paddingEnd="20dp"
-            android:text="@string/recent_files"
-            android:textColor="@color/text_secondary"
-            android:textSize="13sp" />
+            android:layout_height="match_parent"
+            android:orientation="vertical">
 
-        <TextView
-            android:id="@+id/recentEmpty"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:paddingStart="20dp"
-            android:paddingTop="8dp"
-            android:paddingEnd="20dp"
-            android:text="@string/no_recent_files"
-            android:textColor="@color/text_secondary"
-            android:textSize="14sp"
-            android:visibility="gone" />
+            <TextView
+                android:id="@+id/panelTitle"
+                android:layout_width="match_parent"
+                android:layout_height="56dp"
+                android:gravity="center_vertical"
+                android:paddingStart="20dp"
+                android:paddingEnd="20dp"
+                android:text="@string/app_name"
+                android:textColor="@color/on_accent"
+                android:textSize="20sp"
+                android:textStyle="bold" />
 
-        <ListView
-            android:id="@+id/recentList"
-            android:layout_width="match_parent"
-            android:layout_height="0dp"
-            android:layout_weight="1"
-            android:divider="@null" />
+            <TextView
+                android:id="@+id/panelNewText"
+                style="@style/PanelRow"
+                android:drawableStart="@drawable/ic_add"
+                android:text="@string/new_text" />
+
+            <TextView
+                android:id="@+id/panelNewMd"
+                style="@style/PanelRow"
+                android:drawableStart="@drawable/ic_add"
+                android:text="@string/new_markdown" />
+
+            <TextView
+                android:id="@+id/panelOpen"
+                style="@style/PanelRow"
+                android:drawableStart="@drawable/ic_folder"
+                android:text="@string/open_file" />
+
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:layout_marginTop="8dp"
+                android:background="@color/divider" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="40dp"
+                android:gravity="center_vertical"
+                android:paddingStart="20dp"
+                android:paddingEnd="20dp"
+                android:text="@string/recent_files"
+                android:textColor="@color/text_secondary"
+                android:textSize="13sp" />
+
+            <TextView
+                android:id="@+id/recentEmpty"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:paddingStart="20dp"
+                android:paddingTop="8dp"
+                android:paddingEnd="20dp"
+                android:text="@string/no_recent_files"
+                android:textColor="@color/text_secondary"
+                android:textSize="14sp"
+                android:visibility="gone" />
+
+            <ListView
+                android:id="@+id/recentList"
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1"
+                android:divider="@null" />
+        </LinearLayout>
     </LinearLayout>
 </FrameLayout>

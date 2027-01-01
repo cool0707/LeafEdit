@@ -284,7 +284,8 @@ class MainActivity : Activity(), EditorView.Listener {
         scroll.setPadding(insetL, 0, insetR, 0)
         formatBar?.setPadding(insetL, 0, insetR, 0)
         findBar?.view?.setPadding(insetL, 0, insetR, 0)
-        panelBody?.setPadding(insetL, insetT, 0, insetB)
+        panelBody?.setPadding(insetL, 0, 0, 0)
+        panelBody?.findViewById<View>(R.id.panelContent)?.setPadding(0, insetT, 0, insetB)
     }
 
     private fun setupAnchorTracking() {
@@ -874,6 +875,7 @@ class MainActivity : Activity(), EditorView.Listener {
             panel = p
             panelBody = p.findViewById(R.id.panelBody)
             p.findViewById<View>(R.id.panelTitle).background = accentBackground()
+            p.findViewById<View>(R.id.panelBand).background = accentBackground()
             p.findViewById<View>(R.id.panelScrim).setOnClickListener { hidePanel() }
             p.findViewById<View>(R.id.panelNewText).setOnClickListener { hidePanel(); runGuarded(ACTION_NEW_TEXT, null) }
             p.findViewById<View>(R.id.panelNewMd).setOnClickListener { hidePanel(); runGuarded(ACTION_NEW_MD, null) }
