@@ -44,9 +44,12 @@ class MdStyler(private val host: Host) {
         @JvmField val quoteBar: Int,
         @JvmField val rule: Int,
         @JvmField val onAccent: Int,
+        /** Filled accent shapes run from [accentStart] (yellow-green) to [accentEnd] (green). */
+        @JvmField val accentStart: Int,
+        @JvmField val accentEnd: Int,
     )
 
-    var colors: Colors = Colors(0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
+    var colors: Colors = Colors(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
     var mode: Int = MODE_LIVE
 
     private val toks = ArrayList<MdTok>(32)
@@ -212,12 +215,12 @@ class MdStyler(private val host: Host) {
                     indent += tk.arg * step
                     text.setSpan(MdQuote(tk.arg, step, host.densityPx(3f).roundToInt(), c.quoteBar), ls, pe, LINE)
                 }
-                MdTok.BULLET -> if (reveal) inline(text, MdColor(c.accent), a, b) else inline(text, MdBullet(c.accent), a, b)
+                MdTok.BULLET -> if (reveal) inline(text, MdColor(c.accent), a, b) else inline(text, MdBullet(c.accentEnd), a, b)
                 MdTok.ORDERED -> inline(text, MdColor(c.accent), a, b)
                 MdTok.TASK_PREFIX -> if (reveal) inline(text, MdColor(c.marker), a, b) else inline(text, MdHidden(), a, b)
                 MdTok.CHECKBOX ->
                     if (reveal) inline(text, MdColor(c.marker), a, b)
-                    else inline(text, MdCheckbox(tk.arg == 1, c.accent, c.secondary, c.onAccent), a, b)
+                    else inline(text, MdCheckbox(tk.arg == 1, c.accentStart, c.accentEnd, c.secondary, c.onAccent), a, b)
                 MdTok.TASK_DONE -> {
                     inline(text, MdStrike(), a, b)
                     inline(text, MdColor(c.secondary), a, b)

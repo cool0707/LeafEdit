@@ -1,9 +1,12 @@
 package io.github.cool0707.leafedit.md
 
 import android.graphics.Canvas
+import android.graphics.LinearGradient
+import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
+import android.graphics.Shader
 import android.text.Layout
 import android.text.style.BackgroundColorSpan
 import android.text.style.ForegroundColorSpan
@@ -71,12 +74,16 @@ class MdBullet(private val color: Int) : ReplacementSpan(), MdSpan {
 /** Draws a task checkbox in place of "[ ]" / "[x]". */
 class MdCheckbox(
     @JvmField val checked: Boolean,
-    private val accent: Int,
+    private val fillStart: Int,
+    private val fillEnd: Int,
     private val border: Int,
     private val check: Int,
 ) : ReplacementSpan(), MdSpan {
     private val rect = RectF()
     private val path = Path()
+    private var fill: LinearGradient? = null
+    private var fillSize = 0f
+    private val fillMatrix = Matrix()
 
     override fun getSize(paint: Paint, text: CharSequence?, start: Int, end: Int, fm: Paint.FontMetricsInt?): Int {
         if (fm != null) paint.getFontMetricsInt(fm)
@@ -98,9 +105,21 @@ class MdCheckbox(
         val oldCap = paint.strokeCap
         val stroke = size * 0.1f
         if (checked) {
+            // Top left to bottom right. The shader is built once per size and moved into place.
+            var g = fill
+            if (g == null || fillSize != size) {
+                g = LinearGradient(0f, 0f, size, size, fillStart, fillEnd, Shader.TileMode.CLAMP)
+                fill = g
+                fillSize = size
+            }
+            fillMatrix.setTranslate(rect.left, rect.top)
+            g.setLocalMatrix(fillMatrix)
+            val oldShader = paint.shader
             paint.style = Paint.Style.FILL
-            paint.color = accent
+            paint.color = fillEnd
+            paint.shader = g
             canvas.drawRoundRect(rect, r, r, paint)
+            paint.shader = oldShader
             paint.style = Paint.Style.STROKE
             paint.strokeWidth = stroke * 1.2f
             paint.strokeCap = Paint.Cap.ROUND

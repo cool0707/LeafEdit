@@ -165,6 +165,8 @@ class MainActivity : Activity(), EditorView.Listener {
             quoteBar = getColor(R.color.md_quote_bar),
             rule = getColor(R.color.md_rule),
             onAccent = getColor(R.color.on_accent),
+            accentStart = getColor(R.color.accent_start),
+            accentEnd = getColor(R.color.accent_end),
         )
         editor.listener = this
         editor.setAppearance(fontSize().toFloat(), sp.getBoolean(P_MONO, false), sp.getBoolean(P_WRAP, true))
