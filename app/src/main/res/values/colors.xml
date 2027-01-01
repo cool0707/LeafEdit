@@ -11,6 +11,9 @@
     <!-- Accent as a filled shape: a gradient from yellow-green to green. -->
     <color name="accent_start">#A8E05F</color>
     <color name="accent_end">#34C46A</color>
+    <!-- The same gradient for text and small marks, which have to stay readable on white. -->
+    <color name="accent_ink_start">#66A80F</color>
+    <color name="accent_ink_end">#0C9150</color>
     <color name="on_accent">#0F4D2A</color>
     <color name="selection">#5574DB8C</color>
     <color name="scrim">#66000000</color>

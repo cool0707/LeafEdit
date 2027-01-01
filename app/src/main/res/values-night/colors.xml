@@ -9,6 +9,8 @@
     <color name="accent">#6EE787</color>
     <color name="accent_start">#B5F26B</color>
     <color name="accent_end">#4ADE80</color>
+    <color name="accent_ink_start">#B5F26B</color>
+    <color name="accent_ink_end">#4ADE80</color>
     <color name="on_accent">#0F3D22</color>
     <color name="selection">#5542A75E</color>
     <color name="scrim">#99000000</color>

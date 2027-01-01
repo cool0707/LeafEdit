@@ -401,4 +401,69 @@ class MainActivityTest {
         assertTrue(prefs.getString("recents", "")!!.contains("primary%3ANotes"))
         assertEquals("![](a.png)\n", e.text.toString())
     }
+
+    private fun near(expected: Int, actual: Int, what: String) {
+        val d = maxOf(
+            Math.abs(android.graphics.Color.red(expected) - android.graphics.Color.red(actual)),
+            Math.abs(android.graphics.Color.green(expected) - android.graphics.Color.green(actual)),
+            Math.abs(android.graphics.Color.blue(expected) - android.graphics.Color.blue(actual)),
+        )
+        assertTrue("$what: expected #${Integer.toHexString(expected)}, was #${Integer.toHexString(actual)}", d <= 6)
+    }
+
+    private fun mix(a: Int, b: Int, f: Float) = android.graphics.Color.rgb(
+        Math.round(android.graphics.Color.red(a) + (android.graphics.Color.red(b) - android.graphics.Color.red(a)) * f),
+        Math.round(android.graphics.Color.green(a) + (android.graphics.Color.green(b) - android.graphics.Color.green(a)) * f),
+        Math.round(android.graphics.Color.blue(a) + (android.graphics.Color.blue(b) - android.graphics.Color.blue(a)) * f),
+    )
+
+    /** Colour and window position of the middle of the checked box on the given text line. */
+    private fun boxAt(a: Activity, bmp: Bitmap, line: Int): Pair<Int, Int> {
+        val e = editor(a)
+        val loc = IntArray(2)
+        e.getLocationInWindow(loc)
+        val l = e.layout
+        val x = loc[0] + e.totalPaddingLeft + l.getPrimaryHorizontal(l.getLineStart(line)).toInt() + (e.textSize * 0.2f).toInt()
+        val y = loc[1] + e.totalPaddingTop + l.getLineBaseline(line) + ((e.paint.ascent() + e.paint.descent()) / 2f).toInt()
+        return bmp.getPixel(x, y + (e.textSize * 0.3f).toInt()) to y
+    }
+
+    private fun capture(a: Activity): Bitmap {
+        idle()
+        val decor = a.window.decorView
+        val bmp = Bitmap.createBitmap(decor.width, decor.height, Bitmap.Config.ARGB_8888)
+        decor.draw(Canvas(bmp))
+        return bmp
+    }
+
+    @Test fun accentColourFollowsThePositionOnScreen() {
+        val text = (1..80).joinToString("\n") { "- [x] done $it #tag" } + "\n"
+        val a = launch(viewIntent(file("accent.md", text))).get()
+        val e = editor(a)
+        val scroll = a.findViewById<ScrollView>(R.id.scroll)
+        e.setSelection(text.length)
+        idle()
+        scroll.scrollTo(0, 0)
+        val start = a.getColor(R.color.accent_start)
+        val end = a.getColor(R.color.accent_end)
+        val h = a.window.decorView.height
+
+        var bmp = capture(a)
+        val (topColor, topY) = boxAt(a, bmp, 0)
+        val (lowColor, lowY) = boxAt(a, bmp, 20)
+        assertTrue(lowY > topY + h / 3 && lowY < h)
+        // Yellow-green at the top of the window, green at the bottom, in between by position.
+        near(mix(start, end, topY.toFloat() / h), topColor, "top box")
+        near(mix(start, end, lowY.toFloat() / h), lowColor, "lower box")
+        assertTrue(android.graphics.Color.red(topColor) > android.graphics.Color.red(lowColor) + 40)
+        shot(a, "15_accent_by_position")
+
+        // After scrolling, the box that was low on screen is near the top and has the colour of that place.
+        scroll.scrollTo(0, e.layout.getLineTop(19))
+        bmp = capture(a)
+        val (movedColor, movedY) = boxAt(a, bmp, 20)
+        assertTrue(movedY < topY + h / 6)
+        near(mix(start, end, movedY.toFloat() / h), movedColor, "moved box")
+        assertTrue(android.graphics.Color.red(movedColor) > android.graphics.Color.red(lowColor) + 40)
+    }
 }

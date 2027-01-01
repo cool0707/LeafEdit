@@ -157,7 +157,6 @@ class MainActivity : Activity(), EditorView.Listener {
         editor.styler.colors = MdStyler.Colors(
             marker = getColor(R.color.md_marker),
             secondary = getColor(R.color.text_secondary),
-            accent = getColor(R.color.accent),
             link = getColor(R.color.md_link),
             tag = getColor(R.color.md_tag),
             codeBg = getColor(R.color.md_code_bg),
@@ -167,6 +166,8 @@ class MainActivity : Activity(), EditorView.Listener {
             onAccent = getColor(R.color.on_accent),
             accentStart = getColor(R.color.accent_start),
             accentEnd = getColor(R.color.accent_end),
+            inkStart = getColor(R.color.accent_ink_start),
+            inkEnd = getColor(R.color.accent_ink_end),
         )
         editor.listener = this
         editor.setAppearance(fontSize().toFloat(), sp.getBoolean(P_MONO, false), sp.getBoolean(P_WRAP, true))

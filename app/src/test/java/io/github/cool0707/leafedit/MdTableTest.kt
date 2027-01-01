@@ -29,6 +29,8 @@ class MdTableTest {
         override fun image(spec: String): MdImage = images.getOrPut(spec) { MdImage(spec) }
         override fun imageStatus(state: Int): String = "status$state"
         override fun requestBitmap(image: MdImage, widthPx: Int) = Unit
+        override fun accentInkAt(y: Int): Int = -0xff8000
+        override fun accentFillAt(y: Int): Int = -0xff8000
     }
 
     private fun render(src: String): Pair<SpannableStringBuilder, List<MdTableRow>> {

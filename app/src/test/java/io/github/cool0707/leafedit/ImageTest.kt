@@ -109,6 +109,8 @@ class ImageTest {
         override fun image(spec: String): MdImage = images.getOrPut(spec) { MdImage(spec) }
         override fun imageStatus(state: Int): String = "status$state"
         override fun requestBitmap(image: MdImage, widthPx: Int) = Unit
+        override fun accentInkAt(y: Int): Int = Color.GREEN
+        override fun accentFillAt(y: Int): Int = Color.GREEN
     }
 
     private fun ready(host: FakeHost, spec: String, w: Int, h: Int) {
