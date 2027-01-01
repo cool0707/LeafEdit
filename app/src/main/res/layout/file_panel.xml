@@ -22,12 +22,12 @@
         android:orientation="vertical">
 
         <TextView
+            android:id="@+id/panelTitle"
             android:layout_width="match_parent"
             android:layout_height="56dp"
             android:gravity="center_vertical"
             android:paddingStart="20dp"
             android:paddingEnd="20dp"
-            android:background="@drawable/accent_gradient"
             android:text="@string/app_name"
             android:textColor="@color/on_accent"
             android:textSize="20sp"

@@ -170,6 +170,7 @@ class MainActivity : Activity(), EditorView.Listener {
             inkEnd = getColor(R.color.accent_ink_end),
         )
         editor.listener = this
+        findViewById<View>(R.id.topLine).background = accentBackground()
         editor.setAppearance(fontSize().toFloat(), sp.getBoolean(P_MONO, false), sp.getBoolean(P_WRAP, true))
 
         findViewById<View>(R.id.btnFiles).setOnClickListener { showPanel() }
@@ -487,6 +488,9 @@ class MainActivity : Activity(), EditorView.Listener {
     }
 
     // ---------------------------------------------------------------- pictures
+
+    /** The accent gradient of the window, as a background that shows the part its view covers. */
+    private fun accentBackground() = AccentDrawable(getColor(R.color.accent_start), getColor(R.color.accent_end))
 
     private fun imageBase(): Uri? = doc.uri?.let { recents.imageBase(it.toString()) }?.let(Uri::parse)
 
@@ -869,6 +873,7 @@ class MainActivity : Activity(), EditorView.Listener {
             p = findViewById<ViewStub>(R.id.panelStub).inflate()
             panel = p
             panelBody = p.findViewById(R.id.panelBody)
+            p.findViewById<View>(R.id.panelTitle).background = accentBackground()
             p.findViewById<View>(R.id.panelScrim).setOnClickListener { hidePanel() }
             p.findViewById<View>(R.id.panelNewText).setOnClickListener { hidePanel(); runGuarded(ACTION_NEW_TEXT, null) }
             p.findViewById<View>(R.id.panelNewMd).setOnClickListener { hidePanel(); runGuarded(ACTION_NEW_MD, null) }

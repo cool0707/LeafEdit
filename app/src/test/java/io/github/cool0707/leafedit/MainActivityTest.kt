@@ -213,6 +213,25 @@ class MainActivityTest {
         val list = panel.findViewById<android.widget.ListView>(R.id.recentList)
         assertEquals(1, list.adapter.count)
         shot(a, "07_panel")
+
+        // The line under the top bar and the panel header show the window's gradient where they are.
+        val bmp = capture(a)
+        val start = a.getColor(R.color.accent_start)
+        val end = a.getColor(R.color.accent_end)
+        val h = a.window.decorView.height.toFloat()
+        val loc = IntArray(2)
+        val title = panel.findViewById<View>(R.id.panelTitle)
+        title.getLocationInWindow(loc)
+        val x = loc[0] + title.width - 4
+        near(mix(start, end, (loc[1] + 2) / h), bmp.getPixel(x, loc[1] + 2), "panel header top")
+        near(mix(start, end, (loc[1] + title.height - 2) / h), bmp.getPixel(x, loc[1] + title.height - 2), "panel header bottom")
+        hidePanelForTest(a)
+        val line = a.findViewById<View>(R.id.topLine)
+        line.getLocationInWindow(loc)
+        val lineShot = capture(a)
+        for (lx in intArrayOf(4, line.width / 2, line.width - 4)) {
+            near(mix(start, end, (loc[1] + line.height / 2) / h), lineShot.getPixel(loc[0] + lx, loc[1] + line.height / 2), "top line at $lx")
+        }
         panel.findViewById<View>(R.id.panelNewMd).performClick()
         idle()
         Thread.sleep(250)
@@ -465,5 +484,12 @@ class MainActivityTest {
         assertTrue(movedY < topY + h / 6)
         near(mix(start, end, movedY.toFloat() / h), movedColor, "moved box")
         assertTrue(android.graphics.Color.red(movedColor) > android.graphics.Color.red(lowColor) + 40)
+    }
+
+    private fun hidePanelForTest(a: Activity) {
+        a.findViewById<View>(R.id.panelScrim).performClick()
+        idle()
+        Thread.sleep(250)
+        idle()
     }
 }
