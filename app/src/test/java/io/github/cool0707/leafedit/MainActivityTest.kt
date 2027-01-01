@@ -492,4 +492,60 @@ class MainActivityTest {
         Thread.sleep(250)
         idle()
     }
+
+    /** A finger going down and up again at a point of the window. */
+    private fun tap(a: Activity, x: Float, y: Float) {
+        val t = android.os.SystemClock.uptimeMillis()
+        val decor = a.window.decorView
+        val down = android.view.MotionEvent.obtain(t, t, android.view.MotionEvent.ACTION_DOWN, x, y, 0)
+        decor.dispatchTouchEvent(down)
+        down.recycle()
+        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(60))
+        val up = android.view.MotionEvent.obtain(t, t + 60, android.view.MotionEvent.ACTION_UP, x, y, 0)
+        decor.dispatchTouchEvent(up)
+        up.recycle()
+        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(600))
+    }
+
+    @Test fun tappingARecentFileOpensIt() {
+        val first = file("first.md", "# first\n")
+        val second = file("second.txt", "second\n")
+        val c = launch(viewIntent(first))
+        val a = c.get()
+        c.newIntent(viewIntent(second))
+        settle(a)
+        assertEquals("second\n", editor(a).text.toString())
+
+        a.findViewById<View>(R.id.btnFiles).performClick()
+        idle()
+        Thread.sleep(250)
+        idle()
+        val list = a.findViewById<android.widget.ListView>(R.id.recentList)
+        assertEquals(2, list.adapter.count)
+        // The row of the file that is not open: the older one, second in the list.
+        val row = list.getChildAt(1)
+        assertEquals("first.md", row.findViewById<TextView>(R.id.recentName).text.toString())
+        val loc = IntArray(2)
+        row.getLocationInWindow(loc)
+        tap(a, loc[0] + row.width * 0.3f, loc[1] + row.height / 2f)
+        settle(a)
+        assertEquals("# first\n", editor(a).text.toString())
+        assertEquals("first.md", title(a))
+        assertEquals(View.GONE, a.findViewById<View>(R.id.filePanel).visibility)
+
+        // The button at the end of a row still only takes the file off the list.
+        a.findViewById<View>(R.id.btnFiles).performClick()
+        idle()
+        Thread.sleep(250)
+        idle()
+        val other = list.getChildAt(1)
+        assertEquals("second.txt", other.findViewById<TextView>(R.id.recentName).text.toString())
+        val remove = other.findViewById<View>(R.id.recentRemove)
+        remove.getLocationInWindow(loc)
+        tap(a, loc[0] + remove.width / 2f, loc[1] + remove.height / 2f)
+        settle(a)
+        assertEquals(1, list.adapter.count)
+        assertEquals("# first\n", editor(a).text.toString())
+        assertEquals(View.VISIBLE, a.findViewById<View>(R.id.filePanel).visibility)
+    }
 }

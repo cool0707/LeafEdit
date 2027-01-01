@@ -948,7 +948,11 @@ class MainActivity : Activity(), EditorView.Listener {
             )
             val where = describeLocation(Uri.parse(item.uri))
             v.findViewById<TextView>(R.id.recentDetail).text = if (where.isEmpty()) whenText else "$whenText · $where"
-            v.findViewById<View>(R.id.recentRemove).setOnClickListener {
+            val remove = v.findViewById<View>(R.id.recentRemove)
+            // An ImageButton makes itself focusable whatever the layout says, and a list does not
+            // take taps on a row that has something focusable in it.
+            remove.isFocusable = false
+            remove.setOnClickListener {
                 forgetRecent(item.uri)
                 reload()
                 panel?.findViewById<View>(R.id.recentEmpty)?.visibility = if (items.isEmpty()) View.VISIBLE else View.GONE
