@@ -81,7 +81,14 @@ class MdAccent : CharacterStyle(), UpdateAppearance, MdSpan, MdOverlay {
 class MdLink(@JvmField val url: String) : MdSpan
 
 /** Not drawn: marks a line whose Markdown syntax is currently shown (the line the cursor is on). */
-class MdReveal : MdSpan
+class MdReveal(
+    /**
+     * The line has to show its Markdown source even when it is a table row (a search match in it
+     * would otherwise be invisible). A row the cursor is on stays rendered: its cells are edited
+     * one at a time.
+     */
+    @JvmField val source: Boolean = false,
+) : MdSpan
 
 /** Collapses syntax markers to nothing while keeping them in the text. */
 class MdHidden : ReplacementSpan(), MdSpan {

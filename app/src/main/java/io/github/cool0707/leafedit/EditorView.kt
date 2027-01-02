@@ -25,6 +25,7 @@ import android.view.Menu
 import android.view.MenuItem
 import android.view.MotionEvent
 import android.view.ScaleGestureDetector
+import android.view.View
 import android.view.ViewConfiguration
 import android.view.ViewTreeObserver
 import android.view.inputmethod.EditorInfo
@@ -58,6 +59,8 @@ class EditorView @JvmOverloads constructor(context: Context, attrs: AttributeSet
         fun onImagesReflow()
         /** A placeholder that needs the user was tapped; [state] is the picture's [MdImage.state]. */
         fun onImageAction(state: Int)
+        /** A table cell started or stopped being edited in place. */
+        fun onTableCellEditing(active: Boolean)
     }
 
     var listener: Listener? = null
@@ -65,6 +68,25 @@ class EditorView @JvmOverloads constructor(context: Context, attrs: AttributeSet
         private set
     val styler = MdStyler(this)
     val images = ImageLoader(context, this)
+    private val cellEditor = CellEditor(this)
+
+    /** A table cell is being edited in place, in a text field of its own over the cell. */
+    val editingCell: Boolean get() = cellEditor.active
+
+    /** The editor, or the cell that is edited in it, has the input focus. */
+    fun hasEditFocus(): Boolean = hasFocus() || cellEditor.hasFocus()
+
+    /** The view that text is typed into right now (for showing the keyboard). */
+    fun editTarget(): View = cellEditor.target()
+
+    /** Runs a command that changes the table around the cursor, then goes on editing in it. */
+    fun tableCommand(action: (EditorView) -> Unit) {
+        if (readOnly || !markdown) return
+        cellEditor.close()
+        action(this)
+        removeCallbacks(revealRunnable)
+        applyReveal()
+    }
 
     var markdown = false
         private set
@@ -161,6 +183,12 @@ class EditorView @JvmOverloads constructor(context: Context, attrs: AttributeSet
             }
             if (nl >= 0 && nl < s.length && s[nl] == '\n' && !MdActions.continueTable(this@EditorView, s, nl)) {
                 MdActions.continueList(this@EditorView, s, nl)
+            }
+            if (markdown) {
+                // The cell that is edited in place may hold something else now, or be gone.
+                cellEditor.onDocumentChanged()
+                removeCallbacks(revealRunnable)
+                post(revealRunnable)
             }
             if (wasChanged) listener?.onTextEdited()
         }
@@ -307,6 +335,7 @@ class EditorView @JvmOverloads constructor(context: Context, attrs: AttributeSet
             val t = text
             if (mode == MdStyler.MODE_READING) styler.hideAll(t) else applyReveal()
         }
+        cellEditor.sync()
     }
 
     /** Rebuilds all spans from scratch (one layout pass instead of one per span). */
@@ -328,6 +357,7 @@ class EditorView @JvmOverloads constructor(context: Context, attrs: AttributeSet
         val n = sb.length
         val a = selStart.coerceIn(0, n)
         val b = selEnd.coerceIn(0, n)
+        cellEditor.drop()
         if (markdown) styler.styleAll(sb, if (a == b) a else -1)
         internal++
         try {
@@ -336,6 +366,9 @@ class EditorView @JvmOverloads constructor(context: Context, attrs: AttributeSet
         } finally {
             internal--
         }
+        // The cursor may be in a table cell of the new text.
+        removeCallbacks(revealRunnable)
+        if (ready) post(revealRunnable)
     }
 
     private fun scheduleFullRestyle() {
@@ -345,12 +378,18 @@ class EditorView @JvmOverloads constructor(context: Context, attrs: AttributeSet
     }
 
     private fun applyReveal() {
-        if (!markdown || fullRestylePending) return
+        if (fullRestylePending) return
+        if (!markdown) {
+            cellEditor.close()
+            return
+        }
         val t = text
         val a = selectionStart
         val b = selectionEnd
         // While a range is selected the layout must not jump under the finger: keep things as they are.
         if (a >= 0 && a == b) styler.updateReveal(t, a)
+        // A cursor on a rendered table row is edited in its cell.
+        cellEditor.sync()
     }
 
     /**
@@ -360,7 +399,10 @@ class EditorView @JvmOverloads constructor(context: Context, attrs: AttributeSet
     fun revealLine(pos: Int) {
         if (!markdown || fullRestylePending) return
         val t = text
-        if (pos in 0..t.length) styler.updateReveal(t, pos)
+        if (pos in 0..t.length) {
+            styler.updateReveal(t, pos, true)
+            cellEditor.sync()
+        }
     }
 
     override fun onSelectionChanged(selStart: Int, selEnd: Int) {
@@ -589,7 +631,13 @@ class EditorView @JvmOverloads constructor(context: Context, attrs: AttributeSet
                     val cell = tableCellOffsetAt(event.x, event.y)
                     if (cell >= 0) {
                         val handled = super.onTouchEvent(event)
-                        if (selectionStart == selectionEnd) setSelection(cell.coerceAtMost(text.length))
+                        if (selectionStart == selectionEnd) {
+                            // The cell opens for editing, with its cursor where the finger was.
+                            cellEditor.tapAt(event.x, event.y, tableColumnAt(event.x, event.y))
+                            setSelection(cell.coerceAtMost(text.length))
+                            removeCallbacks(revealRunnable)
+                            post(revealRunnable)
+                        }
                         return handled
                     }
                 }
@@ -626,7 +674,12 @@ class EditorView @JvmOverloads constructor(context: Context, attrs: AttributeSet
     }
 
     /** Offset of the end of the table cell under the given view coordinates, or -1 when there is none. */
-    private fun tableCellOffsetAt(x: Float, y: Float): Int {
+    private fun tableCellOffsetAt(x: Float, y: Float): Int = tableHit(x, y, false)
+
+    /** Column of the rendered table under the given view coordinates, or -1 when there is none. */
+    private fun tableColumnAt(x: Float, y: Float): Int = tableHit(x, y, true)
+
+    private fun tableHit(x: Float, y: Float, column: Boolean): Int {
         if (!markdown || readOnly || styler.mode != MdStyler.MODE_LIVE) return -1
         val l = layout ?: return -1
         val lx = x - totalPaddingLeft + scrollX
@@ -636,7 +689,14 @@ class EditorView @JvmOverloads constructor(context: Context, attrs: AttributeSet
         val ls = l.getLineStart(line)
         val t = text
         for (row in t.getSpans(ls, ls, MdTableRow::class.java)) {
-            if (t.getSpanStart(row) == ls) return ls + row.offsetForX(lx - l.getLineLeft(line))
+            if (t.getSpanStart(row) != ls) continue
+            val rx = lx - l.getLineLeft(line)
+            if (column) return if (row.row < 0) -1 else row.table.columnAt(rx)
+            // A missing cell of a short row has no place in the text: the end of the line stands in for it.
+            val off = row.offsetForX(rx)
+            return if (row.row >= 0 && row.table.columnAt(rx) >= row.cellCount) l.getLineEnd(line).let { e ->
+                if (e > ls && t[e - 1] == '\n') e - 1 else e
+            } else ls + off
         }
         return -1
     }

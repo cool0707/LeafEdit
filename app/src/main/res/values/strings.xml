@@ -87,6 +87,15 @@
     <string name="fmt_code_block">Code block</string>
     <string name="fmt_link">Link</string>
     <string name="fmt_table">Table</string>
+    <string name="tbl_row_above">Insert row above</string>
+    <string name="tbl_row_below">Insert row below</string>
+    <string name="tbl_col_left">Insert column left</string>
+    <string name="tbl_col_right">Insert column right</string>
+    <string name="tbl_row_delete">Delete row</string>
+    <string name="tbl_col_delete">Delete column</string>
+    <string name="tbl_align_left">Align column left</string>
+    <string name="tbl_align_center">Center column</string>
+    <string name="tbl_align_right">Align column right</string>
     <string name="fmt_heading_label" translatable="false">H</string>
     <string name="fmt_bold_label" translatable="false">B</string>
     <string name="fmt_italic_label" translatable="false">I</string>

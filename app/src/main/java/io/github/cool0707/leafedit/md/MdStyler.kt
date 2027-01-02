@@ -65,6 +65,18 @@ class MdStyler(private val host: Host) {
     private val cellToks = ArrayList<MdTok>(8)
     private val imageToks = ArrayList<MdTok>(4)
 
+    /**
+     * A table cell that is edited in place: its row stays rendered, and the editor puts a text
+     * field over the cell. [mark] is a span on the text at the start of the row's line; [text] is
+     * what the field holds, which the table measures in place of the cell's own text.
+     */
+    class CellEdit(@JvmField val mark: Any, @JvmField val column: Int, @JvmField var text: CharSequence)
+
+    var cellEdit: CellEdit? = null
+
+    /** While set, lines that get revealed show their source even when they are table rows. */
+    private var revealSource = false
+
     /** Set by [styleLine]: -1 = not a table line, 0 = table row, 1 = delimiter row. */
     private var lineTable = -1
     private val block = ArrayList<TableLineInfo>()
@@ -118,22 +130,38 @@ class MdStyler(private val host: Host) {
         return true
     }
 
-    /** Moves the "revealed" line to the one containing [cursor] (-1: none). Live mode only. */
-    fun updateReveal(text: Spannable, cursor: Int) {
+    /**
+     * Moves the "revealed" line to the one containing [cursor] (-1: none). Live mode only. With
+     * [source], a table row is shown as its source text too, instead of staying rendered.
+     */
+    fun updateReveal(text: Spannable, cursor: Int, source: Boolean = false) {
         if (mode != MODE_LIVE) return
         val len = text.length
         val target = if (cursor in 0..len) lineStart(text, cursor) else -1
         var have = false
-        for (sp in text.getSpans(0, len, MdReveal::class.java)) {
-            val a = text.getSpanStart(sp)
-            if (a < 0) continue
-            if (a == target && !have) {
-                have = true
-                continue
+        revealSource = source
+        try {
+            for (sp in text.getSpans(0, len, MdReveal::class.java)) {
+                val a = text.getSpanStart(sp)
+                if (a < 0) continue
+                // A row shown as source stays that way for as long as the cursor is on it.
+                if (a == target && !have && (sp.source || !source)) {
+                    have = true
+                    continue
+                }
+                restyleLineAt(text, a, false)
             }
-            restyleLineAt(text, a, false)
+            if (!have && target >= 0) restyleLineAt(text, target, true)
+        } finally {
+            revealSource = false
         }
-        if (!have && target >= 0) restyleLineAt(text, target, true)
+    }
+
+    /** Renders the table around [pos] again (the cell being edited changed). */
+    fun refreshTable(text: Spannable, pos: Int) {
+        if (pos < 0 || pos > text.length) return
+        val ls = lineStart(text, pos)
+        if (tableLineAt(text, ls) != null) updateTables(text, ls, ls)
     }
 
     /** Hides the syntax on every revealed line (used when entering reading mode). */
@@ -196,7 +224,7 @@ class MdStyler(private val host: Host) {
         // Line-level spans include the line break so that empty lines are covered too.
         val pe = if (le < text.length) le + 1 else le
         val c = colors
-        if (reveal && mode == MODE_LIVE) text.setSpan(MdReveal(), ls, pe, LINE)
+        if (reveal && mode == MODE_LIVE) text.setSpan(MdReveal(revealSource), ls, pe, LINE)
         var indent = 0
         var table = false
         for (i in 0 until toks.size) {
@@ -384,10 +412,14 @@ class MdStyler(private val host: Host) {
         var prevRendered = false
         for (i in 0 until rows.size) {
             val r = rows[i]
-            val revealed = mode == MODE_SOURCE || startsAt(text, r.ls, MdReveal::class.java)
-            if (table != null && !revealed) {
+            var reveal: MdReveal? = null
+            for (sp in text.getSpans(r.ls, r.ls, MdReveal::class.java)) if (text.getSpanStart(sp) == r.ls) reveal = sp
+            val revealed = mode == MODE_SOURCE || reveal != null
+            // The row the cursor is on stays rendered: its cells are edited one at a time.
+            if (table != null && mode != MODE_SOURCE && reveal?.source != true) {
                 clearRange(text, r.ls, r.le)
                 val pe = if (r.le < text.length) r.le + 1 else r.le
+                if (reveal != null) text.setSpan(MdReveal(), r.ls, pe, LINE)
                 text.setSpan(MdTableLine(r.delimiter), r.ls, pe, LINE)
                 val row = if (i == 0) 0 else if (i == 1) -1 else i - 1
                 val cells = if (i == 1) NO_CELLS else MdParser.splitTableRow(text, r.ls, r.le)
@@ -401,7 +433,10 @@ class MdStyler(private val host: Host) {
                 if (startsAt(text, r.ls, MdTableRow::class.java)) {
                     // Was rendered: bring the source styling of the line back.
                     clearRange(text, r.ls, r.le)
+                    val outer = revealSource
+                    revealSource = reveal?.source == true
                     styleLine(text, r.ls, r.le, LineState.NONE, revealed)
+                    revealSource = outer
                 }
                 prevRendered = false
             }
@@ -416,14 +451,27 @@ class MdStyler(private val host: Host) {
         val n = aligns.size
         val header = MdParser.splitTableRow(text, rows[0].ls, rows[0].le)
         if (header.size / 2 != n) return null
+        val ce = cellEdit
+        val editLine = if (ce != null && ce.column < n) text.getSpanStart(ce.mark) else -1
+        var editRow = -1
         val cells = Array(rows.size - 1) { k ->
             val r = rows[if (k == 0) 0 else k + 1]
             val offs = if (k == 0) header else MdParser.splitTableRow(text, r.ls, r.le)
+            val editing = ce != null && r.ls == editLine
+            if (editing) editRow = k
             Array<CharSequence>(n) { c ->
-                if (2 * c + 1 < offs.size) cellText(text, offs[2 * c], offs[2 * c + 1], k == 0) else ""
+                if (editing && c == ce!!.column) editText(ce.text, k == 0)
+                else if (2 * c + 1 < offs.size) cellText(text, offs[2 * c], offs[2 * c + 1], k == 0) else ""
             }
         }
-        return MdTable(host, cells, aligns, colors.rule, colors.codeBg)
+        return MdTable(host, cells, aligns, colors.rule, colors.codeBg, editRow, if (editRow >= 0) ce!!.column else -1, colors.inkEnd)
+    }
+
+    /** The text of the cell being edited, as its text field shows it: the plain source. */
+    private fun editText(text: CharSequence, header: Boolean): CharSequence {
+        val sb = SpannableStringBuilder(text.toString())
+        if (header) sb.setSpan(MdStyle(Typeface.BOLD), 0, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        return sb
     }
 
     private fun cellText(text: CharSequence, a: Int, b: Int, header: Boolean): CharSequence {

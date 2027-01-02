@@ -1,7 +1,9 @@
 package io.github.cool0707.leafedit.md
 
+import android.annotation.SuppressLint
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.graphics.Rect
 import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
@@ -24,6 +26,10 @@ class MdTable(
     private val aligns: IntArray,
     private val ruleColor: Int,
     private val headerColor: Int,
+    /** The cell that is being edited in place, or -1: its text is left to the editor on top of it. */
+    private val editRow: Int = -1,
+    private val editCol: Int = -1,
+    private val editColor: Int = 0,
 ) {
     private val paint = TextPaint(host.measurePaint()).also { it.color = host.textColor() }
     private val fill = Paint().also { it.style = Paint.Style.FILL }
@@ -39,10 +45,27 @@ class MdTable(
     private val edges = IntArray(cols + 1)
     private val layouts = arrayOfNulls<StaticLayout>(cells.size * cols)
     private val heights = IntArray(cells.size)
+    private val colWidths = IntArray(cols)
+
+    val columns: Int get() = cols
+    /** Line spacing inside a cell: tighter than in running text. */
+    val cellSpacing: Float = 1f + (host.lineSpacingMultiplier() - 1f) * 0.6f
+
+    /** 0 = default, 1 = left, 2 = center, 3 = right. */
+    fun alignOf(col: Int): Int = if (col in 0 until cols) aligns[col] else 0
+
+    /** The text area of a cell, relative to the top left corner of its row. */
+    fun cellBounds(row: Int, col: Int, out: Rect) {
+        ensure()
+        val c = col.coerceIn(0, cols - 1)
+        val left = edges[c] + border + padH
+        out.set(left, padV, left + colWidths[c], heights[row.coerceIn(0, heights.size - 1)] - padV)
+    }
 
     var width = 0
         private set
 
+    @SuppressLint("WrongConstant") // the break strategy constant of LineBreaker has the same value but needs API 29
     private fun ensure() {
         val avail = host.tableWidthPx()
         if (avail == laidOutFor) return
@@ -83,12 +106,13 @@ class MdTable(
         }
         var x = 0
         for (c in 0 until n) {
+            colWidths[c] = w[c]
             edges[c] = x
             x += border + padH + w[c] + padH
         }
         edges[n] = x
         width = x + border
-        val spacing = 1f + (host.lineSpacingMultiplier() - 1f) * 0.6f
+        val spacing = cellSpacing
         for (r in cells.indices) {
             var h = 0
             for (c in 0 until n) {
@@ -103,6 +127,9 @@ class MdTable(
                     )
                     .setLineSpacing(0f, spacing)
                     .setIncludePad(false)
+                    // The same line breaking as the text field a cell is edited in.
+                    .setBreakStrategy(Layout.BREAK_STRATEGY_SIMPLE)
+                    .setHyphenationFrequency(Layout.HYPHENATION_FREQUENCY_NONE)
                     .build()
                 layouts[r * n + c] = l
                 h = maxOf(h, l.height)
@@ -151,7 +178,19 @@ class MdTable(
         canvas.drawRect(x, b - border, x + width, b, fill)
         if (drawTop) canvas.drawRect(x, t, x + width, t + border, fill)
         val dy = t + padV + ((b - t - h) / 2f).coerceAtLeast(0f)
+        if (row == editRow && editCol in 0 until cols) {
+            // Frame the cell that is being edited.
+            val s = (border * 2).toFloat()
+            val l = x + edges[editCol]
+            val r = x + edges[editCol + 1] + border
+            fill.color = editColor
+            canvas.drawRect(l, t, r, t + s, fill)
+            canvas.drawRect(l, b - s, r, b, fill)
+            canvas.drawRect(l, t, l + s, b, fill)
+            canvas.drawRect(r - s, t, r, b, fill)
+        }
         for (c in 0 until cols) {
+            if (row == editRow && c == editCol) continue
             val l = layouts[row * cols + c] ?: continue
             canvas.save()
             canvas.translate(x + edges[c] + border + padH, dy)
@@ -169,7 +208,7 @@ class MdTableLine(@JvmField val delimiter: Boolean) : MdSpan
  * rule under the header). The line's height comes from the row, so cells can wrap.
  */
 class MdTableRow(
-    private val table: MdTable,
+    @JvmField val table: MdTable,
     @JvmField val row: Int,
     /** Draw the top border too: the line above is not a rendered row of this table. */
     @JvmField val drawTop: Boolean,
@@ -210,6 +249,9 @@ class MdTableRow(
         canvas: Canvas, paint: Paint, left: Int, right: Int, top: Int, baseline: Int, bottom: Int,
         text: CharSequence, start: Int, end: Int, lineNumber: Int,
     ) = table.drawBackground(canvas, row, left, top, bottom)
+
+    /** How many cells the row has in the text (it may be fewer than the table has columns). */
+    val cellCount: Int get() = cellEnds.size
 
     /** Where to put the cursor (relative to the line start) for a tap at [x] in the rendered row. */
     fun offsetForX(x: Float): Int {
