@@ -96,19 +96,25 @@
             android:fillViewport="true"
             android:scrollbars="vertical">
 
-            <io.github.cool0707.leafedit.EditorView
-                android:id="@+id/editor"
+            <!-- The frame also holds the text field a table cell is edited in. -->
+            <io.github.cool0707.leafedit.EditorFrame
                 android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:background="@null"
-                android:gravity="top|start"
-                android:importantForAutofill="no"
-                android:inputType="textMultiLine"
-                android:lineSpacingMultiplier="1.25"
-                android:paddingTop="12dp"
-                android:paddingBottom="96dp"
-                android:textColor="@color/text"
-                android:textSize="16sp" />
+                android:layout_height="wrap_content">
+
+                <io.github.cool0707.leafedit.EditorView
+                    android:id="@+id/editor"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:background="@null"
+                    android:gravity="top|start"
+                    android:importantForAutofill="no"
+                    android:inputType="textMultiLine"
+                    android:lineSpacingMultiplier="1.25"
+                    android:paddingTop="12dp"
+                    android:paddingBottom="96dp"
+                    android:textColor="@color/text"
+                    android:textSize="16sp" />
+            </io.github.cool0707.leafedit.EditorFrame>
         </ScrollView>
 
         <ViewStub

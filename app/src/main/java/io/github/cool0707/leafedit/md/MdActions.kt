@@ -182,6 +182,222 @@ object MdActions {
         return true
     }
 
+    // ---- table commands (rows, columns, alignment) ----
+
+    /** A well-formed table: the starts of its lines (header, delimiter row, body rows). */
+    private class Table(@JvmField val lines: IntArray, @JvmField val columns: Int) {
+        val start: Int get() = lines[0]
+    }
+
+    private fun tableAround(t: Spanned, pos: Int): Table? {
+        var first = lineStart(t, pos)
+        if (tableLineAt(t, first) == null) return null
+        while (first > 0) {
+            val p = lineStart(t, first - 1)
+            if (tableLineAt(t, p) == null) break
+            first = p
+        }
+        val starts = ArrayList<Int>()
+        var ls = first
+        while (true) {
+            starts.add(ls)
+            val le = lineEnd(t, ls)
+            if (le >= t.length || tableLineAt(t, le + 1) == null) break
+            ls = le + 1
+        }
+        if (starts.size < 2) return null
+        if (tableLineAt(t, starts[0])!!.delimiter || !tableLineAt(t, starts[1])!!.delimiter) return null
+        val aligns = MdParser.tableAlignments(t, starts[1], lineEnd(t, starts[1])) ?: return null
+        return Table(starts.toIntArray(), aligns.size)
+    }
+
+    /** The source texts of the cells on the line at [ls], filled up to [columns] cells. */
+    private fun rowCells(t: CharSequence, ls: Int, columns: Int): ArrayList<String> {
+        val offs = MdParser.splitTableRow(t, ls, lineEnd(t, ls))
+        val out = ArrayList<String>(maxOf(columns, offs.size / 2) + 1)
+        for (c in 0 until offs.size / 2) out.add(TextUtils.substring(t, offs[2 * c], offs[2 * c + 1]))
+        while (out.size < columns) out.add("")
+        return out
+    }
+
+    private fun rowText(cells: List<String>): String {
+        val sb = StringBuilder("|")
+        for (c in cells) sb.append(if (c.isEmpty()) "  |" else " $c |")
+        return sb.toString()
+    }
+
+    private fun lineIndex(table: Table, ls: Int): Int {
+        for (i in table.lines.indices) if (table.lines[i] == ls) return i
+        return -1
+    }
+
+    private fun columnAt(t: CharSequence, ls: Int, pos: Int, columns: Int): Int {
+        val offs = MdParser.splitTableRow(t, ls, lineEnd(t, ls))
+        val n = offs.size / 2
+        var col = n - 1
+        for (c in 0 until n) {
+            if (pos <= offs[2 * c + 1]) { col = c; break }
+        }
+        return col.coerceIn(0, columns - 1)
+    }
+
+    /** Puts the cursor into cell [col] of the table line that starts at [ls]. */
+    private fun selectCell(v: EditorView, ls: Int, col: Int) {
+        val t = v.text
+        val p = ls.coerceIn(0, t.length)
+        val le = lineEnd(t, p)
+        val offs = MdParser.splitTableRow(t, p, le)
+        v.setSelection(if (2 * col + 1 < offs.size) offs[2 * col + 1] else if (offs.size >= 2) offs[offs.size - 1] else le)
+    }
+
+    /** Adds an empty row above or below the row the cursor is in. */
+    fun tableInsertRow(v: EditorView, below: Boolean) {
+        val t = v.text
+        val pos = v.selectionStart
+        val table = tableAround(t, pos) ?: return
+        val ls = lineStart(t, pos)
+        val i = lineIndex(table, ls)
+        if (i < 0) return
+        val col = if (i == 1) 0 else columnAt(t, ls, pos, table.columns)
+        val empty = emptyRow(table.columns)
+        if (i >= 2) {
+            if (below) {
+                val le = lineEnd(t, ls)
+                t.insert(le, "\n" + empty)
+                selectCell(v, le + 1, col)
+            } else {
+                t.insert(ls, empty + "\n")
+                selectCell(v, ls, col)
+            }
+            return
+        }
+        if (below) {
+            // Below the header: the first row of the body.
+            val de = lineEnd(t, table.lines[1])
+            t.insert(de, "\n" + empty)
+            selectCell(v, de + 1, col)
+        } else {
+            // Above the header: an empty header, and the old one becomes the first row of the body.
+            val hs = table.lines[0]
+            val ds = table.lines[1]
+            val header = TextUtils.substring(t, hs, lineEnd(t, hs))
+            val delim = TextUtils.substring(t, ds, lineEnd(t, ds))
+            t.replace(hs, lineEnd(t, ds), empty + "\n" + delim + "\n" + header)
+            selectCell(v, hs, col)
+        }
+    }
+
+    /** Removes the row the cursor is in. Without its header, the first row of the body becomes the header. */
+    fun tableDeleteRow(v: EditorView) {
+        val t = v.text
+        val pos = v.selectionStart
+        val table = tableAround(t, pos) ?: return
+        val ls = lineStart(t, pos)
+        val i = lineIndex(table, ls)
+        if (i < 0) return
+        val col = if (i == 1) 0 else columnAt(t, ls, pos, table.columns)
+        val last = table.lines[table.lines.size - 1]
+        if (i >= 2) {
+            val le = lineEnd(t, ls)
+            if (ls == last) {
+                t.delete(ls - 1, le)
+                selectCell(v, table.lines[i - 1], col)
+            } else {
+                t.delete(ls, le + 1)
+                selectCell(v, ls, col)
+            }
+            return
+        }
+        val hs = table.lines[0]
+        if (table.lines.size == 2) {
+            // Nothing but the header: the table goes, an empty line stays.
+            t.delete(hs, lineEnd(t, last))
+            v.setSelection(hs)
+            return
+        }
+        val ds = table.lines[1]
+        val bs = table.lines[2]
+        val body = TextUtils.substring(t, bs, lineEnd(t, bs))
+        val delim = TextUtils.substring(t, ds, lineEnd(t, ds))
+        t.replace(hs, lineEnd(t, bs), body + "\n" + delim)
+        selectCell(v, hs, col)
+    }
+
+    /** Writes the table again with [change] applied to the cells of each of its lines. */
+    private fun rewriteColumns(
+        v: EditorView, table: Table, rowIndex: Int, toColumn: Int,
+        change: (cells: ArrayList<String>, delimiter: Boolean) -> Unit,
+    ) {
+        val t = v.text
+        val sb = StringBuilder()
+        for (k in table.lines.indices) {
+            val cells = rowCells(t, table.lines[k], table.columns)
+            change(cells, k == 1)
+            if (k > 0) sb.append('\n')
+            sb.append(rowText(cells))
+        }
+        val start = table.start
+        t.replace(start, lineEnd(t, table.lines[table.lines.size - 1]), sb)
+        var ls = start
+        for (k in 0 until rowIndex) ls = lineEnd(t, ls) + 1
+        selectCell(v, ls, toColumn)
+    }
+
+    /** Adds an empty column to the left or right of the one the cursor is in. */
+    fun tableInsertColumn(v: EditorView, right: Boolean) {
+        val t = v.text
+        val pos = v.selectionStart
+        val table = tableAround(t, pos) ?: return
+        val ls = lineStart(t, pos)
+        val i = lineIndex(table, ls)
+        if (i < 0) return
+        val at = (if (i == 1) 0 else columnAt(t, ls, pos, table.columns)) + (if (right) 1 else 0)
+        rewriteColumns(v, table, if (i == 1) 0 else i, at) { cells, delimiter -> cells.add(at, if (delimiter) "---" else "") }
+    }
+
+    /** Removes the column the cursor is in (and the table with its last column). */
+    fun tableDeleteColumn(v: EditorView) {
+        val t = v.text
+        val pos = v.selectionStart
+        val table = tableAround(t, pos) ?: return
+        val ls = lineStart(t, pos)
+        val i = lineIndex(table, ls)
+        if (i < 0) return
+        if (table.columns <= 1) {
+            t.delete(table.start, lineEnd(t, table.lines[table.lines.size - 1]))
+            v.setSelection(table.start)
+            return
+        }
+        val col = if (i == 1) 0 else columnAt(t, ls, pos, table.columns)
+        rewriteColumns(v, table, if (i == 1) 0 else i, minOf(col, table.columns - 2)) { cells, _ -> cells.removeAt(col) }
+    }
+
+    /**
+     * Aligns the column the cursor is in: [align] is 1 = left, 2 = center, 3 = right. Choosing
+     * the alignment the column already has takes it away again.
+     */
+    fun tableAlign(v: EditorView, align: Int) {
+        val t = v.text
+        val pos = v.selectionStart
+        val table = tableAround(t, pos) ?: return
+        val ls = lineStart(t, pos)
+        val i = lineIndex(table, ls)
+        if (i < 0 || i == 1) return
+        val col = columnAt(t, ls, pos, table.columns)
+        val ds = table.lines[1]
+        val de = lineEnd(t, ds)
+        val now = MdParser.tableAlignments(t, ds, de) ?: return
+        val cells = rowCells(t, ds, table.columns)
+        cells[col] = when (if (now[col] == align) 0 else align) {
+            1 -> ":--"
+            2 -> ":-:"
+            3 -> "--:"
+            else -> "---"
+        }
+        // The cursor is on another line, and stays in its cell.
+        t.replace(ds, de, rowText(cells))
+    }
+
     /** Inserts an empty two-column table at the cursor, on lines of its own. */
     fun insertTable(v: EditorView) {
         val t = v.text

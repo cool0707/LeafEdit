@@ -127,7 +127,7 @@ class MdStylerTest {
         .sortedBy { t.getSpanStart(it) }
         .map { "${it.row}@${t.getSpanStart(it)}" + if (it.drawTop) "^" else "" }
 
-    @Test fun tablesAreRenderedExceptOnTheCursorLine() {
+    @Test fun tablesStayRenderedUnderTheCursor() {
         val s = MdStyler(host)
         val src = "| a | b |\n|---|:-:|\n| 1 | **2** |\n| 3 | 4 |\n\ntext"
         val text = SpannableStringBuilder(src)
@@ -137,10 +137,20 @@ class MdStylerTest {
         // Rendered lines keep no inline styling of their own: it lives in the table's cell layouts.
         assertEquals(0, text.getSpans(0, src.indexOf("\n\ntext"), MdHidden::class.java).size)
 
-        // Cursor into the first body row: that line turns back into source, the rest stays rendered.
+        // Cursor into the first body row: the row stays rendered (its cells are edited one by one).
         s.updateReveal(text, 22)
-        assertEquals(listOf("0@0^", "-1@10", "2@34^"), rows(text))
+        assertEquals(listOf("0@0^", "-1@10", "1@20", "2@34"), rows(text))
         assertEquals(20, text.getSpanStart(text.getSpans(0, text.length, MdReveal::class.java).single()))
+        // Search asks for the source of the row its match is in: that line turns back into text.
+        s.updateReveal(text, 22, true)
+        assertEquals(listOf("0@0^", "-1@10", "2@34^"), rows(text))
+        assertTrue(text.getSpans(0, text.length, MdReveal::class.java).single().source)
+        // It stays that way while the cursor is on it, and is rendered again once it has left.
+        s.updateReveal(text, 23)
+        assertEquals(listOf("0@0^", "-1@10", "2@34^"), rows(text))
+        s.updateReveal(text, src.length)
+        assertEquals(listOf("0@0^", "-1@10", "1@20", "2@34"), rows(text))
+        s.updateReveal(text, 22)
 
         // Breaking the delimiter row turns everything back into source text.
         text.replace(10, 13, "xyz")
@@ -148,7 +158,32 @@ class MdStylerTest {
         assertEquals(emptyList<String>(), rows(text))
         text.replace(10, 13, "|--")
         assertTrue(s.restyle(text, 10, 13, 22))
-        assertEquals(listOf("0@0^", "-1@10", "2@34^"), rows(text))
+        assertEquals(listOf("0@0^", "-1@10", "1@20", "2@34"), rows(text))
+    }
+
+    @Test fun theCellBeingEditedIsMeasuredWithItsSource() {
+        val s = MdStyler(host)
+        val src = "| a | b |\n|---|---|\n| **c** | d |"
+        val text = SpannableStringBuilder(src)
+        s.styleAll(text, 0)
+        val row = text.getSpans(0, src.length, MdTableRow::class.java).single { it.row == 1 }
+        val before = android.graphics.Rect()
+        row.table.cellBounds(1, 0, before)
+        // The field over the cell shows "**c**", markers and all: the column has to be that wide.
+        val mark = Any()
+        text.setSpan(mark, 20, 20, android.text.Spanned.SPAN_MARK_MARK)
+        s.cellEdit = MdStyler.CellEdit(mark, 0, "**c**")
+        s.refreshTable(text, 20)
+        val edited = text.getSpans(0, src.length, MdTableRow::class.java).single { it.row == 1 }
+        val during = android.graphics.Rect()
+        edited.table.cellBounds(1, 0, during)
+        assertTrue(during.width() > before.width())
+        s.cellEdit = null
+        text.removeSpan(mark)
+        s.refreshTable(text, 20)
+        val after = android.graphics.Rect()
+        text.getSpans(0, src.length, MdTableRow::class.java).single { it.row == 1 }.table.cellBounds(1, 0, after)
+        assertEquals(before.width(), after.width())
     }
 
     @Test fun thingsThatAreNotTables() {

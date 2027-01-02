@@ -1,6 +1,14 @@
 package io.github.cool0707.leafedit
 
 import android.app.Activity
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
+import android.widget.FrameLayout
+import android.widget.EditText
+import android.view.View
+import android.view.MotionEvent
+import android.os.SystemClock
+import android.graphics.Rect
 import android.os.Looper
 import android.text.Spanned
 import android.view.KeyEvent
@@ -25,6 +33,8 @@ import org.robolectric.Shadows.shadowOf
 @RunWith(RobolectricTestRunner::class)
 class EditorViewTest {
     private lateinit var v: EditorView
+    private lateinit var frame: EditorFrame
+    private val cellStates = ArrayList<Boolean>()
     private var edits = 0
     private val imageActions = ArrayList<Int>()
 
@@ -32,13 +42,16 @@ class EditorViewTest {
         // Attached to a window, as in the app: posted work (reveal updates, full re-styling) needs it.
         val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
         v = EditorView(activity)
-        activity.setContentView(v)
+        frame = EditorFrame(activity)
+        frame.addView(v, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT))
+        activity.setContentView(frame)
         v.listener = object : EditorView.Listener {
             override fun onTextEdited() { edits++ }
             override fun onOpenLink(url: String) = Unit
             override fun onZoom(deltaSp: Int) = Unit
             override fun onImagesReflow() = Unit
             override fun onImageAction(state: Int) { imageActions.add(state) }
+            override fun onTableCellEditing(active: Boolean) { cellStates.add(active) }
         }
         var now = 0L
         v.undo.clock = { now += 5000; now } // every edit is its own undo step unless stated otherwise
@@ -318,25 +331,283 @@ class EditorViewTest {
         assertEquals("a\n\n|  |  |\n| --- | --- |\n|  |  |\n\nb", v.text.toString())
     }
 
-    @Test fun tableRowsFollowTheCursor() {
+    /** The text field over the table cell that is being edited, or null when no cell is. */
+    private fun cell(): EditText? =
+        (0 until frame.childCount).map { frame.getChildAt(it) }.firstOrNull { it !== v && it.visibility == View.VISIBLE } as EditText?
+
+    private fun rows() = v.text.getSpans(0, v.text.length, MdTableRow::class.java).map { it.row }.sorted()
+
+    private fun cellKey(code: Int, shift: Boolean = false) {
+        val meta = if (shift) KeyEvent.META_SHIFT_ON else 0
+        cell()!!.onKeyDown(code, KeyEvent(0, 0, KeyEvent.ACTION_DOWN, code, 0, meta))
+        idle()
+    }
+
+    @Test fun aTableCellIsEditedInPlace() {
         val src = "| a | b |\n|---|---|\n| c | d |\n\nend"
         v.setDocument(src, true, src.length)
         idle()
-        assertEquals(3, v.text.getSpans(0, src.length, MdTableRow::class.java).size)
-        v.setSelection(src.indexOf("c"))
+        assertEquals(listOf(-1, 0, 1), rows())
+        assertNull(cell())
+        // Cursor into a cell: the row stays rendered, and a text field over the cell holds its text.
+        v.setSelection(src.indexOf("c") + 1)
         idle()
-        val rows = v.text.getSpans(0, src.length, MdTableRow::class.java).map { it.row }.sorted()
-        assertEquals(listOf(-1, 0), rows)
-        // Search shows the source of the row its current match is in, wherever the cursor is.
+        assertEquals(listOf(-1, 0, 1), rows())
+        assertTrue(v.editingCell)
+        assertEquals(listOf(true), cellStates)
+        val f = cell()!!
+        assertEquals("c", f.text.toString())
+        assertEquals(1, f.selectionStart)
+        // It sits on its cell, inside the row.
+        val l = v.layout
+        val line = l.getLineForOffset(src.indexOf("| c"))
+        assertTrue(f.width > 0 && f.height > 0)
+        assertTrue(f.top >= v.totalPaddingTop + l.getLineTop(line) && f.bottom <= v.totalPaddingTop + l.getLineBottom(line))
+        // Typing there goes straight into the document, as an edit that can be undone.
+        f.text.insert(1, "x")
+        idle()
+        assertEquals("| a | b |\n|---|---|\n| cx | d |\n\nend", v.text.toString())
+        assertEquals(1, edits)
+        assertEquals(src.indexOf("c") + 2, v.selectionStart)
+        assertTrue(v.performUndo())
+        idle()
+        assertEquals(src, v.text.toString())
+        assertEquals("c", cell()!!.text.toString())
+        // Blanks around the text are not part of the cell.
+        f.text.append(" ")
+        idle()
+        assertEquals(src, v.text.toString())
+        f.text.append("e")
+        idle()
+        assertEquals("| a | b |\n|---|---|\n| c e | d |\n\nend", v.text.toString())
+        // A pipe would end the cell, a line break the row: one is escaped, the other becomes a blank.
+        f.setText("")
+        idle()
+        assertEquals("| a | b |\n|---|---|\n|  | d |\n\nend", v.text.toString())
+        f.text.append("p|q\nr")
+        idle()
+        assertEquals("| a | b |\n|---|---|\n| p\\|q r | d |\n\nend", v.text.toString())
+        // Leaving the table closes the field.
+        v.setSelection(v.text.length)
+        idle()
+        assertNull(cell())
+        assertFalse(v.editingCell)
+        assertEquals(listOf(true, false), cellStates)
+        assertEquals(listOf(-1, 0, 1), rows())
+    }
+
+    @Test fun formattingCommandsWorkInsideACell() {
+        val src = "| a | b |\n|---|---|\n| c | d |"
+        v.setDocument(src, true, src.indexOf("c"))
+        idle()
+        val f = cell()!!
+        f.setSelection(0, 1)
+        idle()
+        assertEquals(src.indexOf("c"), v.selectionStart)
+        assertEquals(src.indexOf("c") + 1, v.selectionEnd)
+        // The command changes the document; the cell shows the result and keeps the selection.
+        MdActions.toggleInline(v, "**")
+        idle()
+        assertEquals("| a | b |\n|---|---|\n| **c** | d |", v.text.toString())
+        assertEquals("**c**", cell()!!.text.toString())
+        assertEquals(2, cell()!!.selectionStart)
+        assertEquals(3, cell()!!.selectionEnd)
+        assertEquals(listOf(-1, 0, 1), rows())
+    }
+
+    @Test fun theCellTakesTheFocusAndKeepsTheCursor() {
+        val src = "| a | b |\n|---|---|\n| cdef | g |\n\nend"
+        v.setDocument(src, true, src.length)
+        idle()
+        assertTrue(v.requestFocus())
+        assertTrue(v.hasEditFocus())
+        // The cursor goes into the middle of a cell: the field takes over the focus, with its
+        // cursor at the same place, and the editor's own cursor stays where it was put.
+        v.setSelection(src.indexOf("cdef") + 2)
+        idle()
+        val f = cell()!!
+        assertTrue(f.hasFocus())
+        assertFalse(v.hasFocus())
+        assertTrue(v.hasEditFocus())
+        assertSame(f, v.editTarget())
+        assertEquals(2, f.selectionStart)
+        assertEquals(src.indexOf("cdef") + 2, v.selectionStart)
+        // Moving on to the next cell keeps the focus in the field.
+        cellKey(KeyEvent.KEYCODE_TAB)
+        assertEquals("g", cell()!!.text.toString())
+        assertTrue(cell()!!.hasFocus())
+        // Leaving the table gives the focus back to the editor.
+        v.setSelection(src.length)
+        idle()
+        assertNull(cell())
+        assertTrue(v.hasFocus())
+        assertSame(v, v.editTarget())
+    }
+
+    @Test fun cellEditingFollowsModesAndSearch() {
+        val src = "| a | b |\n|---|---|\n| c | d |\n\nend"
+        v.setDocument(src, true, src.indexOf("d"))
+        idle()
+        assertEquals("d", cell()!!.text.toString())
+        // Search shows the source of the row its current match is in.
         v.setSelection(src.length)
         idle()
         v.revealLine(src.indexOf("b"))
-        assertEquals(listOf(-1, 1), v.text.getSpans(0, src.length, MdTableRow::class.java).map { it.row }.sorted())
+        assertEquals(listOf(-1, 1), rows())
+        assertNull(cell())
+        v.setSelection(src.indexOf("d"))
+        idle()
+        assertEquals("d", cell()!!.text.toString())
         v.setViewMode(MdStyler.MODE_SOURCE)
         idle()
-        assertEquals(0, v.text.getSpans(0, src.length, MdTableRow::class.java).size)
+        assertEquals(emptyList<Int>(), rows())
+        assertNull(cell())
         v.setViewMode(MdStyler.MODE_READING)
         idle()
-        assertEquals(3, v.text.getSpans(0, src.length, MdTableRow::class.java).size)
+        assertEquals(listOf(-1, 0, 1), rows())
+        assertNull(cell())
+        v.setViewMode(MdStyler.MODE_LIVE)
+        idle()
+        assertEquals("d", cell()!!.text.toString())
+        // A selection inside one cell is edited there; one that spans cells is a selection of source text.
+        v.setSelection(src.indexOf("d"), src.indexOf("d") + 1)
+        idle()
+        assertEquals(0, cell()!!.selectionStart)
+        assertEquals(1, cell()!!.selectionEnd)
+        v.setSelection(src.indexOf("c"), src.indexOf("d") + 1)
+        idle()
+        assertNull(cell())
+        // The rule under the header is no place for the cursor: it goes to the header.
+        v.setSelection(src.indexOf("|---") + 2)
+        idle()
+        assertEquals("a", cell()!!.text.toString())
+    }
+
+    @Test fun keysMoveBetweenCells() {
+        val src = "| a | b |\n|---|---|\n| c | d |\n\nend"
+        v.setDocument(src, true, src.indexOf("a") + 1)
+        idle()
+        assertEquals("a", cell()!!.text.toString())
+        cellKey(KeyEvent.KEYCODE_TAB)
+        assertEquals("b", cell()!!.text.toString())
+        cellKey(KeyEvent.KEYCODE_TAB) // skips the rule
+        assertEquals("c", cell()!!.text.toString())
+        cellKey(KeyEvent.KEYCODE_TAB, shift = true)
+        assertEquals("b", cell()!!.text.toString())
+        // Enter and the arrow keys keep the column.
+        cellKey(KeyEvent.KEYCODE_ENTER)
+        assertEquals("d", cell()!!.text.toString())
+        cellKey(KeyEvent.KEYCODE_DPAD_UP)
+        assertEquals("b", cell()!!.text.toString())
+        cellKey(KeyEvent.KEYCODE_DPAD_DOWN)
+        assertEquals("d", cell()!!.text.toString())
+        // Enter on the last row adds one ...
+        cellKey(KeyEvent.KEYCODE_ENTER)
+        assertEquals("| a | b |\n|---|---|\n| c | d |\n|  |  |\n\nend", v.text.toString())
+        assertEquals("", cell()!!.text.toString())
+        assertEquals(v.text.indexOf("|  |  |") + 5, v.selectionStart)
+        // ... and on a row that is still empty, it ends the table.
+        cellKey(KeyEvent.KEYCODE_ENTER)
+        assertEquals("| a | b |\n|---|---|\n| c | d |\n\n\nend", v.text.toString())
+        assertNull(cell())
+        assertEquals(src.indexOf("\n\nend") + 1, v.selectionStart)
+        // The arrow keys leave the table at its ends.
+        v.setSelection(src.indexOf("a"))
+        idle()
+        cellKey(KeyEvent.KEYCODE_DPAD_UP)
+        assertEquals("a", cell()!!.text.toString()) // nothing above the first line
+        v.setSelection(src.indexOf("d"))
+        idle()
+        cellKey(KeyEvent.KEYCODE_DPAD_DOWN)
+        assertNull(cell())
+        // Tab in the last cell adds a row.
+        v.setDocument(src, true, src.indexOf("d"))
+        idle()
+        cellKey(KeyEvent.KEYCODE_TAB)
+        assertEquals("| a | b |\n|---|---|\n| c | d |\n|  |  |\n\nend", v.text.toString())
+        assertEquals("", cell()!!.text.toString())
+    }
+
+    @Test fun shortRowsGetTheirMissingCells() {
+        val src = "| a | b | c |\n|---|---|---|\n| 1 |"
+        v.setDocument(src, true, 0)
+        idle()
+        // The last row has one cell, the table three columns. Tap where the third would be.
+        val row = v.text.getSpans(0, src.length, MdTableRow::class.java).single { it.row == 1 }
+        val r = Rect()
+        row.table.cellBounds(1, 2, r)
+        val l = v.layout
+        val line = l.getLineForOffset(src.length)
+        val x = v.totalPaddingLeft + r.centerX().toFloat()
+        val y = v.totalPaddingTop + l.getLineTop(line) + r.centerY().toFloat()
+        val t = SystemClock.uptimeMillis()
+        v.dispatchTouchEvent(MotionEvent.obtain(t, t, MotionEvent.ACTION_DOWN, x, y, 0))
+        v.dispatchTouchEvent(MotionEvent.obtain(t, t + 40, MotionEvent.ACTION_UP, x, y, 0))
+        idle()
+        val f = cell()!!
+        assertEquals("", f.text.toString())
+        // The field is over the third column, and nothing was written yet.
+        assertTrue(f.left >= v.totalPaddingLeft + r.left - 1 && f.left <= v.totalPaddingLeft + r.left + 1)
+        assertEquals(src, v.text.toString())
+        f.text.append("3")
+        idle()
+        assertEquals("| a | b | c |\n|---|---|---|\n| 1 |  | 3 |", v.text.toString())
+        assertEquals("3", cell()!!.text.toString())
+    }
+
+    @Test fun rowsAndColumnsAreInsertedAndDeleted() {
+        val src = "| a | b |\n|:--|---|\n| c | d |\n| e | f |\n\nend"
+        fun at(s: String, what: String) = s.indexOf(what) + 1
+        fun run(cursor: String, action: (EditorView) -> Unit): String {
+            v.setDocument(src, true, at(src, cursor))
+            idle()
+            v.tableCommand(action)
+            idle()
+            return v.text.toString()
+        }
+        // Rows
+        assertEquals("| a | b |\n|:--|---|\n| c | d |\n|  |  |\n| e | f |\n\nend", run("d") { MdActions.tableInsertRow(it, true) })
+        assertEquals("", cell()!!.text.toString())
+        assertEquals(v.text.indexOf("|  |  |") + 5, v.selectionStart) // same column, in the new row
+        assertEquals("| a | b |\n|:--|---|\n|  |  |\n| c | d |\n| e | f |\n\nend", run("c") { MdActions.tableInsertRow(it, false) })
+        assertEquals(v.text.indexOf("|  |  |") + 2, v.selectionStart)
+        assertEquals("| a | b |\n|:--|---|\n|  |  |\n| c | d |\n| e | f |\n\nend", run("a") { MdActions.tableInsertRow(it, true) })
+        // Above the header: the old header becomes the first row of the body.
+        assertEquals("|  |  |\n|:--|---|\n| a | b |\n| c | d |\n| e | f |\n\nend", run("b") { MdActions.tableInsertRow(it, false) })
+        assertEquals(5, v.selectionStart)
+        assertEquals("| a | b |\n|:--|---|\n| e | f |\n\nend", run("c") { MdActions.tableDeleteRow(it) })
+        assertEquals("e", cell()!!.text.toString())
+        assertEquals("| a | b |\n|:--|---|\n| c | d |\n\nend", run("f") { MdActions.tableDeleteRow(it) })
+        assertEquals("d", cell()!!.text.toString())
+        // Without the header, the first row of the body takes its place.
+        assertEquals("| c | d |\n|:--|---|\n| e | f |\n\nend", run("a") { MdActions.tableDeleteRow(it) })
+        assertEquals("c", cell()!!.text.toString())
+        // Columns
+        assertEquals("| a |  | b |\n| :-- | --- | --- |\n| c |  | d |\n| e |  | f |\n\nend", run("c") { MdActions.tableInsertColumn(it, true) })
+        assertEquals("", cell()!!.text.toString())
+        assertEquals(listOf(-1, 0, 1, 2), rows())
+        assertEquals("|  | a | b |\n| --- | :-- | --- |\n|  | c | d |\n|  | e | f |\n\nend", run("e") { MdActions.tableInsertColumn(it, false) })
+        assertEquals(v.text.indexOf("|  | e") + 2, v.selectionStart)
+        assertEquals("| b |\n| --- |\n| d |\n| f |\n\nend", run("c") { MdActions.tableDeleteColumn(it) })
+        assertEquals("d", cell()!!.text.toString())
+        assertEquals("| a |\n| :-- |\n| c |\n| e |\n\nend", run("f") { MdActions.tableDeleteColumn(it) })
+        assertEquals("e", cell()!!.text.toString())
+        // Each command is one undo step.
+        assertTrue(v.performUndo())
+        assertEquals(src, v.text.toString())
+        // Alignment: set, changed, and taken away again by choosing it a second time.
+        assertEquals("| a | b |\n| :-- | :-: |\n| c | d |\n| e | f |\n\nend", run("d") { MdActions.tableAlign(it, 2) })
+        assertEquals("d", cell()!!.text.toString())
+        assertEquals("| a | b |\n| --- | --- |\n| c | d |\n| e | f |\n\nend", run("e") { MdActions.tableAlign(it, 1) })
+        assertEquals("| a | b |\n| --: | --- |\n| c | d |\n| e | f |\n\nend", run("a") { MdActions.tableAlign(it, 3) })
+        // The last row and the last column take the table with them.
+        v.setDocument("| a |\n|---|\n\nend", true, 2)
+        idle()
+        v.tableCommand { MdActions.tableDeleteRow(it) }
+        assertEquals("\n\nend", v.text.toString())
+        v.setDocument("| a |\n|---|\n| b |\n\nend", true, 2)
+        idle()
+        v.tableCommand { MdActions.tableDeleteColumn(it) }
+        assertEquals("\n\nend", v.text.toString())
     }
 }

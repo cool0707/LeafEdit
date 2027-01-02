@@ -644,10 +644,20 @@ class MainActivity : Activity(), EditorView.Listener {
         formatBar = bar
         fun on(id: Int, action: () -> Unit) = bar.findViewById<View>(id).setOnClickListener {
             if (!editor.readOnly) {
-                if (!editor.hasFocus()) editor.requestFocus()
+                if (!editor.hasEditFocus()) editor.requestFocus()
                 action()
             }
         }
+        fun table(id: Int, action: (EditorView) -> Unit) = on(id) { editor.tableCommand(action) }
+        table(R.id.tblRowAbove) { MdActions.tableInsertRow(it, false) }
+        table(R.id.tblRowBelow) { MdActions.tableInsertRow(it, true) }
+        table(R.id.tblColLeft) { MdActions.tableInsertColumn(it, false) }
+        table(R.id.tblColRight) { MdActions.tableInsertColumn(it, true) }
+        table(R.id.tblRowDelete) { MdActions.tableDeleteRow(it) }
+        table(R.id.tblColDelete) { MdActions.tableDeleteColumn(it) }
+        table(R.id.tblAlignLeft) { MdActions.tableAlign(it, 1) }
+        table(R.id.tblAlignCenter) { MdActions.tableAlign(it, 2) }
+        table(R.id.tblAlignRight) { MdActions.tableAlign(it, 3) }
         on(R.id.fmtBold) { MdActions.toggleInline(editor, "**") }
         on(R.id.fmtItalic) { MdActions.toggleInline(editor, "*") }
         on(R.id.fmtStrike) { MdActions.toggleInline(editor, "~~") }
@@ -676,7 +686,23 @@ class MainActivity : Activity(), EditorView.Listener {
             pm.show()
         }
         applyInsets()
+        showTableButtons(editor.editingCell)
     }
+
+    /**
+     * While a table cell is edited, the format bar offers the table commands (rows, columns,
+     * alignment) in place of the buttons that only make sense on a line of its own.
+     */
+    private fun showTableButtons(show: Boolean) {
+        val bar = formatBar ?: return
+        val group = bar.findViewById<View>(R.id.fmtTableGroup)
+        if ((group.visibility == View.VISIBLE) == show) return
+        group.visibility = if (show) View.VISIBLE else View.GONE
+        for (id in BLOCK_BUTTONS) bar.findViewById<View>(id).visibility = if (show) View.GONE else View.VISIBLE
+        bar.findViewById<View>(R.id.fmtScroll).scrollTo(0, 0)
+    }
+
+    override fun onTableCellEditing(active: Boolean) = showTableButtons(active)
 
     // ---------------------------------------------------------------- menu & settings
 
@@ -1042,7 +1068,7 @@ class MainActivity : Activity(), EditorView.Listener {
         updateUi()
         restoreAnchorLater(0)
         draftFile().delete()
-        if (focus) showKeyboard(editor)
+        if (focus) showKeyboard(editor.editTarget())
     }
 
     private fun launchPicker() {
@@ -1386,7 +1412,7 @@ class MainActivity : Activity(), EditorView.Listener {
         updateUi()
         restoreAnchorLater(r.anchor)
         if (r.findOpen) openFind(r.findQuery)
-        else if (r.imeVisible && !reading) showKeyboard(editor)
+        else if (r.imeVisible && !reading) showKeyboard(editor.editTarget())
     }
 
     // ---------------------------------------------------------------- helpers
@@ -1407,6 +1433,12 @@ class MainActivity : Activity(), EditorView.Listener {
     }
 
     private companion object {
+        /** Format bar buttons that work on whole lines: not offered inside a table cell. */
+        val BLOCK_BUTTONS = intArrayOf(
+            R.id.fmtHeading, R.id.fmtBullet, R.id.fmtOrdered, R.id.fmtTask, R.id.fmtQuote,
+            R.id.fmtIndent, R.id.fmtOutdent, R.id.fmtCodeBlock, R.id.fmtTable,
+        )
+
         const val PREFS = "leafedit"
         const val P_THEME = "theme"
         const val P_FONT_SIZE = "font_size"

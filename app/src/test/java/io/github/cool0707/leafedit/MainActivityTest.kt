@@ -140,11 +140,37 @@ class MainActivityTest {
         idle()
         shot(a, "03_cursor_on_task")
 
-        // Cursor in a table row: that row is shown as source text, the rest of the table stays rendered.
-        e.setSelection(sample.indexOf("Tap a cell"))
+        // Cursor in a table cell: the table stays rendered, the cell is edited in a field of its own,
+        // and the format bar offers the table commands in place of the block buttons.
+        assertEquals(View.GONE, a.findViewById<View>(R.id.fmtTableGroup).visibility)
+        e.setSelection(sample.indexOf("Tap a cell") + 3)
         idle()
         a.findViewById<ScrollView>(R.id.scroll).scrollTo(0, 100000)
-        shot(a, "11_table_row_edit")
+        idle()
+        assertTrue(e.editingCell)
+        assertEquals(View.VISIBLE, a.findViewById<View>(R.id.fmtTableGroup).visibility)
+        assertEquals(View.GONE, a.findViewById<View>(R.id.fmtHeading).visibility)
+        assertEquals(View.VISIBLE, a.findViewById<View>(R.id.fmtBold).visibility)
+        val cell = (e.parent as android.view.ViewGroup).getChildAt(1) as android.widget.EditText
+        assertEquals("Tap a cell to edit that row as text", cell.text.toString())
+        assertEquals(3, cell.selectionStart)
+        shot(a, "11_table_cell_edit")
+        // A table command from the bar: a column to the right of this one.
+        a.findViewById<View>(R.id.tblColRight).performClick()
+        idle()
+        assertTrue(e.text.toString().contains("| Editing | Tap a cell to edit that row as text |  | yes |"))
+        assertTrue(e.text.toString().contains("| Feature | Notes |  | Done |"))
+        assertEquals("", cell.text.toString())
+        assertTrue(e.editingCell)
+        shot(a, "16_table_column_added")
+        assertTrue(e.performUndo())
+        idle()
+        assertEquals(sample, e.text.toString())
+        e.setSelection(sample.indexOf("finished"))
+        idle()
+        assertFalse(e.editingCell)
+        assertEquals(View.GONE, a.findViewById<View>(R.id.fmtTableGroup).visibility)
+        assertEquals(View.VISIBLE, a.findViewById<View>(R.id.fmtHeading).visibility)
 
         pickMode(a, R.id.modeReading)
         assertTrue(e.readOnly)

@@ -59,6 +59,7 @@ class ImageTest {
             override fun onZoom(deltaSp: Int) = Unit
             override fun onImagesReflow() { reflows++ }
             override fun onImageAction(state: Int) { actions.add(state) }
+            override fun onTableCellEditing(active: Boolean) = Unit
         }
         dir = File(RuntimeEnvironment.getApplication().cacheDir, "imgtest")
         dir.deleteRecursively()
